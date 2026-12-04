@@ -508,23 +508,41 @@ Example:
 
 ;;;; Support functions
 
+(declare-function key-chord-register-keys "key-chord" (key1 key2))
+
+(defun leaf-keywords--check-chord (chord)
+  "Signal an error unless CHORD contains exactly two byte values."
+  (unless (and (or (stringp chord) (vectorp chord))
+               (= (length chord) 2)
+               (cl-every (lambda (key) (and (integerp key) (<= 0 key 255))) chord))
+    (error "A key chord must contain exactly two byte values: %S" chord)))
+
+(defun leaf-keywords--track-chord (key1 key2 binding)
+  "Register KEY1 and KEY2 for a non-nil BINDING and return BINDING."
+  (when (and binding (fboundp 'key-chord-register-keys))
+    (key-chord-register-keys key1 key2))
+  binding)
+
 ;;;###autoload
 (defmacro leaf-key-chord (chord command &optional keymap)
   "Bind CHORD to COMMAND in KEYMAP (`global-map' if not passed).
 
-CHORD must be a two-character string.
+CHORD must be a string or vector containing two byte values.
 COMMAND must be an interactive function or lambda form.
 
 KEYMAP, if present, should be the quoted name of a keymap.
 For example:
   (leaf-key-chord \"jk\" #\\='undo \\='c-mode-map)"
-  (let ((key1 (logand 255 (aref chord 0)))
-        (key2 (logand 255 (aref chord 1))))
-    (if (eq key1 key2)
-        `(leaf-key [key-chord ,key1 ,key2] ,command ,keymap)
-      `(progn
-         (leaf-key [key-chord ,key1 ,key2] ,command ,keymap)
-         (leaf-key [key-chord ,key2 ,key1] ,command ,keymap)))))
+  (leaf-keywords--check-chord chord)
+  (let ((key1 (aref chord 0))
+        (key2 (aref chord 1)))
+    `(leaf-keywords--track-chord
+      ,key1 ,key2
+      ,(if (eq key1 key2)
+           `(leaf-key [key-chord ,key1 ,key2] ,command ,keymap)
+         `(progn
+            (leaf-key [key-chord ,key1 ,key2] ,command ,keymap)
+            (leaf-key [key-chord ,key2 ,key1] ,command ,keymap))))))
 
 (defmacro leaf-key-chord* (key command)
   "Similar to `leaf-key-chord', but overrides any mode-specific bindings.
@@ -551,12 +569,11 @@ OPTIONAL:
 
 NOTE: BIND can also accept list of these."
   (let ((pairp (lambda (x)
-                 (condition-case _err
-                     (and (listp x)
-                          (or (stringp (eval (car x)))
-                              (vectorp (eval (car x))))
-                          (atom (cdr x)))
-                   (error nil))))
+                 (when (and (consp x)
+                            (or (stringp (car x)) (vectorp (car x)))
+                            (atom (cdr x)))
+                   (leaf-keywords--check-chord (car x))
+                   t)))
         (recurfn) (forms) (bds) (fns))
     (setq recurfn
           (lambda (bind)
@@ -588,6 +605,7 @@ NOTE: BIND can also accept list of these."
                      (form `(progn
                               ,@(mapcar
                                  (lambda (elm)
+                                   (leaf-keywords--check-chord (car elm))
                                    (push (cdr elm) fns)
                                    `(leaf-key-chord ,(car elm) #',(cdr elm) ',map))
                                  elmbinds))))

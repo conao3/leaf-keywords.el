@@ -1823,20 +1823,61 @@ Example
 
 (cort-deftest-with-macroexpand leaf/leaf-key-chord
   '(((leaf-key-chord "jj" 'undo 'c-mode-map)
-     (leaf-key [key-chord 106 106] 'undo 'c-mode-map))
+     (leaf-keywords--track-chord 106 106
+       (leaf-key [key-chord 106 106] 'undo 'c-mode-map)))
 
     ((leaf-key-chord "jk" 'undo 'c-mode-map)
-     (progn
-       (leaf-key [key-chord 106 107] 'undo 'c-mode-map)
-       (leaf-key [key-chord 107 106] 'undo 'c-mode-map)))
+     (leaf-keywords--track-chord 106 107
+       (progn
+         (leaf-key [key-chord 106 107] 'undo 'c-mode-map)
+         (leaf-key [key-chord 107 106] 'undo 'c-mode-map))))
 
     ((leaf-key-chord "jj" 'undo)
-     (leaf-key [key-chord 106 106] 'undo nil))
+     (leaf-keywords--track-chord 106 106
+       (leaf-key [key-chord 106 106] 'undo nil)))
 
     ((leaf-key-chord "jk" 'undo)
-     (progn
-       (leaf-key [key-chord 106 107] 'undo nil)
-       (leaf-key [key-chord 107 106] 'undo nil)))))
+     (leaf-keywords--track-chord 106 107
+       (progn
+         (leaf-key [key-chord 106 107] 'undo nil)
+         (leaf-key [key-chord 107 106] 'undo nil))))
+
+    ((leaf-key-chord [106 107] 'undo)
+     (leaf-keywords--track-chord 106 107
+       (progn
+         (leaf-key [key-chord 106 107] 'undo nil)
+         (leaf-key [key-chord 107 106] 'undo nil))))))
+
+(cort-deftest leaf/chord-validation
+  '((:equal
+     (mapcar (lambda (form)
+               (condition-case err
+                   (progn (macroexpand-1 form) nil)
+                 (error
+                  (string-match-p "^A key chord must contain exactly two byte values:"
+                                  (error-message-string err)))))
+             '((leaf-key-chord "a" #'ignore)
+               (leaf-key-chord [97 256] #'ignore)
+               (leaf example :chord ("abc" . ignore))
+               (leaf example :chord* (:example-map ("ab" . ignore) ("c" . ignore)))))
+     '(0 0 0 0))))
+
+(cort-deftest leaf/chord-input
+  '((:equal
+     (when (featurep 'key-chord)
+       (let ((leaf-keywords-test-map (make-sparse-keymap))
+             (leaf-key-bindlist nil)
+             (key-chord-keys-in-use (make-vector 256 nil))
+             (key-chord-use-key-tracking t)
+             (key-chord-typing-detection nil)
+             (key-chord-last-unmatched nil))
+         (with-temp-buffer
+           (use-local-map leaf-keywords-test-map)
+           (eval '(leaf example
+                    :chord (:leaf-keywords-test-map :package leaf-keywords ("jk" . ignore))))
+           (cl-letf (((symbol-function 'read-event) (lambda (&rest _) ?k)))
+             (key-chord-input-method ?j)))))
+     (and (featurep 'key-chord) '(key-chord ?j ?k)))))
 
 (cort-deftest-with-macroexpand leaf/leaf-key-chord*
   '(((leaf-key-chord* "jj" 'undo)

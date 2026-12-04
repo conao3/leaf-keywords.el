@@ -31,3 +31,14 @@ jobs:
           version: ${{ matrix.emacs_version }}
 
       - run: make test
+
+      - name: Lint
+        if: matrix.emacs_version == '31.1'
+        run: make lint
+
+      - name: Test with current leaf and key-chord
+        if: matrix.emacs_version == '31.1'
+        run: |
+          git clone --depth 1 https://github.com/conao3/leaf.el.git .deps/leaf-latest
+          git clone --depth 1 https://github.com/emacsorphanage/key-chord.git .deps/key-chord
+          EMACSLOADPATH="$PWD/.deps/key-chord:" make test LEAF_DIR=.deps/leaf-latest
