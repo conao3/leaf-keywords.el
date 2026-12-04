@@ -125,6 +125,44 @@ Example
 
 (leaf-keywords-init)
 
+(cort-deftest leaf/keyword-init
+  '((:equal
+     (let ((leaf-keywords (append leaf-keywords '(:test-keyword leaf--body)))
+           (leaf-normalize (append leaf-normalize '(((eq leaf--key :test-keyword) leaf--value))))
+           (leaf-keywords-raw-keywords leaf-keywords-raw-keywords)
+           (leaf-keywords-raw-normalize leaf-keywords-raw-normalize)
+           (leaf-keywords--installed-keywords
+            (and (boundp 'leaf-keywords--installed-keywords) leaf-keywords--installed-keywords))
+           (leaf-keywords--installed-normalize
+            (and (boundp 'leaf-keywords--installed-normalize) leaf-keywords--installed-normalize)))
+       (let ((keywords leaf-keywords) (normalize leaf-normalize))
+         (leaf-keywords-init t)
+         (list (equal keywords leaf-keywords)
+               (equal normalize leaf-normalize))))
+     '(t t))
+    (:equal
+     (mapcar (lambda (command) (and (fboundp command) t))
+             '(transient-define-prefix el-get-bundle blackout))
+     '(t t t))
+    (:equal
+     (when (locate-library "transient")
+       (eval '(leaf leaf-keywords-test
+                :transient (leaf-keywords-test-menu ()
+                             ["Actions" ("a" "Ignore" ignore)])))
+       (prog1 (commandp 'leaf-keywords-test-menu)
+         (fmakunbound 'leaf-keywords-test-menu)))
+     (and (locate-library "transient") t))
+    (:equal
+     (let ((leaf-keywords-packages-list '(key-combo))
+           loaded)
+       (cl-letf (((symbol-function 'lexical-let) nil)
+                 ((symbol-function 'locate-library) (lambda (&rest _) "key-combo.el"))
+                 ((symbol-function 'require)
+                  (lambda (feature &rest _) (push feature loaded))))
+         (leaf-keywords-init))
+       (nreverse loaded))
+     '(cl key-combo))))
+
 (cort-deftest-with-macroexpand leaf/diminish
   '(((leaf autorevert
        :diminish t)

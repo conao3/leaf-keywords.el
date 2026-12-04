@@ -15,12 +15,15 @@ LEAF_REPO    := https://github.com/conao3/leaf.el.git
 LEAF_REF     := 1e363fe114310a6af5f3f770be795657307ad3d1
 DEPS_DIR     := .deps
 LEAF_DIR     := $(DEPS_DIR)/leaf
+LINT_DIR     := $(DEPS_DIR)/package-lint
+LINT_REF     := 1865be780a16098f972fef50a52b21ca6ee04df9
+LINT_ARCHIVE := $(DEPS_DIR)/lint-elpa/archives/melpa/archive-contents
 
 BATCH        := $(EMACS) -Q --batch -L . -L $(LEAF_DIR)
 
 ##################################################
 
-.PHONY: all test clean
+.PHONY: all build lint test clean
 
 all: git-hook help
 
@@ -34,6 +37,8 @@ help:
 	$(info Commands)
 	$(info ========)
 	$(info   - make          # Install git-hook to your local .git folder)
+	$(info   - make build    # Byte-compile $(PACKAGE_NAME))
+	$(info   - make lint     # Run package-lint and checkdoc)
 	$(info   - make test     # Test $(PACKAGE_NAME))
 	$(info )
 	$(info Cleaning)
@@ -47,12 +52,26 @@ $(LEAF_DIR):
 	git clone $(LEAF_REPO) $(LEAF_DIR)
 	git -C $(LEAF_DIR) checkout --quiet $(LEAF_REF)
 
+$(LINT_DIR):
+	git clone https://github.com/purcell/package-lint.git $(LINT_DIR)
+	git -C $(LINT_DIR) checkout --quiet $(LINT_REF)
+
+$(LINT_ARCHIVE):
+	mkdir -p $(@D)
+	curl --fail --silent --show-error --location https://melpa.org/packages/archive-contents -o $@.tmp
+	mv $@.tmp $@
+
 %.elc: %.el $(LEAF_DIR)
-	$(BATCH) -f batch-byte-compile $<
+	$(BATCH) --eval '(setq byte-compile-error-on-warn t)' -f batch-byte-compile $<
 
 ##############################
 
-test: $(LEAF_DIR) $(ELS:%.el=%.elc)
+build: $(ELS:%.el=%.elc)
+
+lint: build $(LINT_DIR) $(LINT_ARCHIVE)
+	$(BATCH) -L $(LINT_DIR) -l test/lint.el
+
+test: build
 	$(BATCH) -l leaf-keywords-tests.el -f cort-test-run
 
 clean:

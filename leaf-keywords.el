@@ -35,6 +35,10 @@
 (require 'cl-lib)
 (require 'leaf)
 
+(autoload 'transient-define-prefix "transient" nil nil 'macro)
+(autoload 'el-get-bundle "el-get-bundle" nil nil 'macro)
+(autoload 'blackout "blackout")
+
 (defgroup leaf-keywords nil
   "Additional keywords for `leaf'."
   :group 'lisp)
@@ -138,9 +142,7 @@
    :pretty-hydra (progn
                    (leaf-register-autoload (cadr leaf--value) leaf--name)
                    `(,@(mapcar (lambda (elm) `(pretty-hydra-define+ ,@elm)) (car leaf--value)) ,@leaf--body))
-   :transient  (progn
-                 ;; (leaf-register-autoload (cadr leaf--value) leaf--name)
-                 `(,@(mapcar (lambda (elm) `(transient-define-prefix ,@elm)) (car leaf--value)) ,@leaf--body))
+   :transient  `(,@(mapcar (lambda (elm) (cons 'transient-define-prefix elm)) leaf--value) ,@leaf--body)
    :combo      (progn
                  (leaf-register-autoload (cadr leaf--value) leaf--name)
                  `(,@(mapcar (lambda (elm) `(key-combo-define ,@elm)) (car leaf--value)) ,@leaf--body))
@@ -260,21 +262,10 @@
        `(,val ,fns)))
 
     ((memq leaf--key '(:transient))
-     ;; TODO: parse transient argument and get functions
-     (let (val fns)
-       (setq val (mapcan
-                  (lambda (elm)
-                    (cond
-                     ((and (listp elm) (listp (car elm)))
-                      (progn
-                        ;; (mapc (lambda (el) (setq fns (append fns (funcall fn el)))) elm)
-                        elm))
-                     ((listp elm)
-                      (progn
-                        ;; (setq fns (append fns (funcall fn elm)))
-                        `(,elm)))))
-                  leaf--value))
-       `(,val ,fns)))
+     (mapcan (lambda (elm)
+               (when (consp elm)
+                 (if (listp (car elm)) (copy-sequence elm) (list elm))))
+             leaf--value))
 
     ((memq leaf--key '(:combo :combo*))
      (let ((map (if (eq :combo leaf--key) 'global-map 'leaf-key-override-global-map))
@@ -521,12 +512,12 @@ Example:
 (defmacro leaf-key-chord (chord command &optional keymap)
   "Bind CHORD to COMMAND in KEYMAP (`global-map' if not passed).
 
-CHORD must be 2 length of string
+CHORD must be a two-character string.
 COMMAND must be an interactive function or lambda form.
 
-KEYMAP, if present, should be a keymap and not a quoted symbol.
+KEYMAP, if present, should be the quoted name of a keymap.
 For example:
-  (leaf-key-chord \"jk\" 'undo 'c-mode-map)"
+  (leaf-key-chord \"jk\" #\='undo \='c-mode-map)"
   (let ((key1 (logand 255 (aref chord 0)))
         (key2 (logand 255 (aref chord 1))))
     (if (eq key1 key2)
@@ -644,6 +635,24 @@ NOTE: BIND can also accept list of these."
 (defvar leaf-keywords-raw-normalize nil
   "Raw `leaf-normalize' before being modified by this package.")
 
+(defvar leaf-keywords--installed-keywords nil
+  "Keyword definitions added by the last call to `leaf-keywords-init'.")
+
+(defvar leaf-keywords--installed-normalize nil
+  "Normalization rules added by the last call to `leaf-keywords-init'.")
+
+(defun leaf-keywords--without-installed-keywords (keywords)
+  "Return KEYWORDS with previously installed definitions removed."
+  (let (result)
+    (while keywords
+      (let* ((key (pop keywords))
+             (definition (pop keywords))
+             (installed (plist-member leaf-keywords--installed-keywords key)))
+        (unless (and installed (eq definition (cadr installed)))
+          (push key result)
+          (push definition result))))
+    (nreverse result)))
+
 ;;;###autoload
 (defun leaf-keywords-init (&optional renew)
   "Add additional keywords to `leaf'.
@@ -651,8 +660,11 @@ If RENEW is non-nil, renew leaf-{keywords, normalize} cache."
   (setq leaf-keywords-init-frg t)
 
   (when renew
-    (setq leaf-keywords-raw-keywords nil)
-    (setq leaf-keywords-raw-normalize nil))
+    (setq leaf-keywords-raw-keywords
+          (leaf-keywords--without-installed-keywords leaf-keywords)
+          leaf-keywords-raw-normalize
+          (cl-remove-if (lambda (rule) (memq rule leaf-keywords--installed-normalize))
+                        leaf-normalize)))
 
   (unless leaf-keywords-raw-keywords (setq leaf-keywords-raw-keywords leaf-keywords))
   (unless leaf-keywords-raw-normalize (setq leaf-keywords-raw-normalize leaf-normalize))
@@ -700,6 +712,16 @@ If RENEW is non-nil, renew leaf-{keywords, normalize} cache."
   (setq leaf-normalize
         (append leaf-keywords-normalize leaf-keywords-raw-normalize))
 
+  (setq leaf-keywords--installed-keywords
+        (append leaf-keywords-before-protection
+                leaf-keywords-before-conditions
+                leaf-keywords-documentation-keywords
+                leaf-keywords-after-conditions
+                leaf-keywords-before-require
+                leaf-keywords-after-require
+                leaf-keywords-after-config)
+        leaf-keywords--installed-normalize leaf-keywords-normalize)
+
   ;; define new leaf-expand-* variable
   (eval
    `(progn
@@ -714,6 +736,10 @@ If RENEW is non-nil, renew leaf-{keywords, normalize} cache."
 
   ;; require all dependent packages
   (dolist (pkg leaf-keywords-packages-list)
+    (when (and (eq pkg 'key-combo)
+               (not (fboundp 'lexical-let))
+               (locate-library "key-combo"))
+      (require 'cl nil t))
     (require pkg nil 'no-error)))
 
 (provide 'leaf-keywords)

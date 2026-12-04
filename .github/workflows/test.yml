@@ -5,6 +5,7 @@ on:
 
 jobs:
   build:
+    continue-on-error: ${{ matrix.allow_failure == true }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -29,10 +30,4 @@ jobs:
         with:
           version: ${{ matrix.emacs_version }}
 
-      - name: Run tests
-        if: matrix.allow_failure != true
-        run: 'make test'
-
-      - name: Run tests (allow failure)
-        if: matrix.allow_failure == true
-        run: 'make test || true'
+      - run: make test

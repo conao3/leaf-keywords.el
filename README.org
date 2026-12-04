@@ -1022,9 +1022,7 @@ And leaf support [[https://github.com/jerrypnz/major-mode-hydra.el][major-mode-h
 ** :transient keyword
 ~:transient~ provide frontend for [[https://github.com/magit/transient][transient]].
 
-If you pass a list, you pass it to ~define-transient-command~, and if you pass a nested list, you pass each one to it.
-
-# The reason for using this keyword is that it automatically creates an ~autoload~ statement.
+Each definition is passed to ~transient-define-prefix~. You can also pass a nested list of definitions.
 
 #+begin_src emacs-lisp
   (cort-deftest-with-macroexpand leaf/transient
