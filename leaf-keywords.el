@@ -517,7 +517,7 @@ COMMAND must be an interactive function or lambda form.
 
 KEYMAP, if present, should be the quoted name of a keymap.
 For example:
-  (leaf-key-chord \"jk\" #\='undo \='c-mode-map)"
+  (leaf-key-chord \"jk\" #\\='undo \\='c-mode-map)"
   (let ((key1 (logand 255 (aref chord 0)))
         (key2 (logand 255 (aref chord 1))))
     (if (eq key1 key2)
