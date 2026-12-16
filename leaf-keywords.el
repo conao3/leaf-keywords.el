@@ -24,7 +24,7 @@
 
 ;;; Commentary:
 
-;; leaf-keywords.el provide additional keywords for leaf.el
+;; leaf-keywords.el provides additional keywords for leaf.el
 ;; This package defines keywords that are dependent on an external package.
 ;;
 ;; More information is [[https://github.com/conao3/leaf-keywords.el][here]]
@@ -157,11 +157,17 @@
                  `(,@(mapcar (lambda (elm) `(smartrep-define-key ,@elm)) (car leaf--value)) ,@leaf--body))
    :chord      (progn
                  (leaf-register-autoload (cadr leaf--value) leaf--name)
-                 `((leaf-key-chords ,(car leaf--value)) ,@leaf--body))
+                 (if (car leaf--value)
+                     `((leaf-key-chords ,(car leaf--value)) ,@leaf--body)
+                   leaf--body))
    :chord*     (progn
                  (leaf-register-autoload (cadr leaf--value) leaf--name)
-                 `((leaf-key-chords* ,(car leaf--value)) ,@leaf--body))
-   :mode-hook  `(,@(mapcar (lambda (elm) `(leaf-keywords-handler-mode-hook ,leaf--name ,(car elm) ,@(cadr elm))) leaf--value) ,@leaf--body))
+                 (if (car leaf--value)
+                     `((leaf-key-chords* ,(car leaf--value)) ,@leaf--body)
+                   leaf--body))
+   :mode-hook  `(,@(mapcar (lambda (elm) `(leaf-keywords-handler-mode-hook ,leaf--name ,@elm))
+                         (leaf-keywords--combine-mode-hooks leaf--value))
+                 ,@leaf--body))
   "Additional `leaf-keywords' before wait loading.
 :after ... <this place> :require"
   :set #'leaf-keywords-set-keywords
@@ -188,23 +194,8 @@
   :group 'leaf-keywords)
 
 (defcustom leaf-keywords-normalize
-  '(((memq leaf--key '())
-     ;; Accept: 't, 'nil, symbol and list of these (and nested)
-     ;; Return: symbol list.
-     ;; Note  : 't will convert to 'leaf--name
-     ;;         if 'nil placed on top, ignore all argument
-     ;;         remove duplicate element
-     (let ((ret (leaf-flatten leaf--value)))
-       (if (null (car ret))
-           nil
-         (delete-dups (delq nil (leaf-subst t leaf--name ret))))))
-
-    ((memq leaf--key '(:chord :chord*))
-     ;; Accept: list of pair (bind . func), (bind . nil)
-     ;;         ([:{{hoge}}-map] [:package {{pkg}}](bind . func) (bind . func) ...)
-     ;;         optional, [:{{hoge}}-map] [:package {{pkg}}]
-     ;; Return: list of ([:{{hoge}}-map] [:package {{pkg}}] (bind . func))
-     (eval `(leaf-key-chords ,leaf--value ,leaf--name)))
+  '(((memq leaf--key '(:chord :chord*))
+     (leaf-keywords--expand-chords leaf--value leaf--name))
 
     ((memq leaf--key '(:feather :diminish :blackout :ensure-system-package))
      ;; Accept: (sym . val), ((sym sym ...) . val), (sym sym ... . val)
@@ -217,10 +208,6 @@
                  (if (eq t (car elm)) `(,leaf--name . ,(cdr elm)) elm))
                 ((memq leaf--key '(:feather :ensure-system-package))
                  (if (equal '(t) elm) `(,leaf--name . nil) `(,@elm . nil)))
-                ((memq leaf--key '())
-                 `(,@elm . ,leaf--name))
-                ((memq leaf--key '())
-                 `(,@elm . leaf-default-plstore))
                 ((memq leaf--key '(:diminish :blackout))
                  (let ((elm* (car elm)))
                    (cond
@@ -549,90 +536,129 @@ For example:
 Bind COMMAND at KEY."
   `(leaf-key-chord ,key ,command 'leaf-key-override-global-map))
 
+(defun leaf-keywords--chord-pair-p (entry)
+  "Return non-nil if ENTRY has a literal chord as its key."
+  (and (consp entry)
+       (or (stringp (car entry)) (vectorp (car entry)))))
+
+(defun leaf-keywords--map-chords (entries bind-fn map-fn)
+  "Walk ENTRIES in order, calling BIND-FN for pairs and MAP-FN for maps."
+  (cond
+   ((null entries) nil)
+   ((leaf-keywords--chord-pair-p entries) (funcall bind-fn entries))
+   ((not (consp entries)) (error "Invalid key chord entry: %S" entries))
+   ((and (car entries) (symbolp (car entries))) (funcall map-fn entries))
+   (t (dolist (entry entries)
+        (leaf-keywords--map-chords entry bind-fn map-fn)))))
+
+(defun leaf-keywords--expand-chords (bind &optional dryrun-name)
+  "Generate forms for BIND, or return normalized data for DRYRUN-NAME.
+The normalized data contains bindings and autoload candidates."
+  (let (forms bindings commands)
+    (cl-labels
+        ((pair-form
+          (entry map)
+          (let ((key (car entry)) (command (cdr entry)))
+            (leaf-keywords--check-chord key)
+            (push (if (memq (car-safe command) '(quote function))
+                      (cadr command)
+                    command)
+                  commands)
+            (let ((form (if (memq (car-safe command) '(quote function))
+                            command
+                          `#',command)))
+              (if map
+                  `(leaf-key-chord ,key ,form ',map)
+                `(leaf-key-chord ,key ,form)))))
+         (add-pair
+          (entry)
+          (push (pair-form entry nil) forms)
+          (push entry bindings))
+         (add-map
+          (entry)
+          (let* ((map (if (keywordp (car entry))
+                          (intern (substring (symbol-name (car entry)) 1))
+                        (car entry)))
+                 (items (cdr entry))
+                 (explicit (eq (car items) :package))
+                 (pkg (when explicit
+                        (unless (cdr items)
+                          (error "Missing :package value for chord map %S" map))
+                        (pop items)
+                        (pop items)))
+                 map-bindings map-forms)
+            (leaf-keywords--map-chords
+             items
+             (lambda (pair)
+               (push (pair-form pair map) map-forms)
+               (push pair map-bindings))
+             (lambda (nested)
+               (error "Expected a chord binding in %S, got %S" map nested)))
+            (when map-bindings
+              (push (if explicit
+                        entry
+                      `(,(intern (concat ":" (symbol-name map)))
+                        :package ,dryrun-name ,@(nreverse map-bindings)))
+                    bindings)
+              (let ((form (cons 'progn (nreverse map-forms))))
+                (dolist (feature (if (listp pkg) pkg (list pkg)))
+                  (setq form `(eval-after-load ',feature ',form)))
+                (push form forms))))))
+      (leaf-keywords--map-chords bind #'add-pair #'add-map))
+    (cond
+     (dryrun-name (list (nreverse bindings) (nreverse commands)))
+     ((cdr forms) (cons 'progn (nreverse forms)))
+     (t (car forms)))))
+
 ;;;###autoload
 (defmacro leaf-key-chords (bind &optional dryrun-name)
-  "Bind multiple BIND for KEYMAP defined in PKG.
-BIND is (KEY . COMMAND) or (KEY . nil) to unbind KEY.
-This macro is minor change version form `leaf-keys'.
+  "Bind the chord pairs in BIND.
+Each pair is (KEY . COMMAND), where COMMAND can be an interactive
+function symbol, a lambda form, or nil to clear the binding.
 
-OPTIONAL:
-  BIND also accept below form.
-    (:{{map}} :package {{pkg}} (KEY . COMMAND) (KEY . COMMAND))
-  KEYMAP is quoted keymap name.
-  PKG is quoted package name which define KEYMAP.
-  (wrap `eval-after-load' PKG)
+A named map group has the form (MAP [:package FEATURE] PAIR ...).
+MAP can be a symbol or keyword.  An explicit FEATURE delays
+binding until it loads; a list waits for each of its features.
+An explicit nil FEATURE binds immediately.
 
-  If DRYRUN-NAME is non-nil, return list like
-  (LEAF_KEYS-FORMS (FN FN ...))
-
-  If omit :package of BIND, fill it in LEAF_KEYS-FORM.
-
-NOTE: BIND can also accept list of these."
-  (let ((pairp (lambda (x)
-                 (when (and (consp x)
-                            (or (stringp (car x)) (vectorp (car x)))
-                            (atom (cdr x)))
-                   (leaf-keywords--check-chord (car x))
-                   t)))
-        (recurfn) (forms) (bds) (fns))
-    (setq recurfn
-          (lambda (bind)
-            (cond
-             ((funcall pairp bind)
-              (push `(leaf-key-chord ,(car bind) #',(cdr bind)) forms)
-              (push bind bds)
-              (push (cdr bind) fns))
-             ((and (listp (car bind))
-                   (funcall pairp (car bind)))
-              (mapcar (lambda (elm)
-                        (if (funcall pairp elm)
-                            (progn
-                              (push `(leaf-key-chord ,(car elm) #',(cdr elm)) forms)
-                              (push elm bds)
-                              (push (cdr elm) fns))
-                          (funcall recurfn elm)))
-                      bind))
-             ((or (keywordp (car bind))
-                  (symbolp (car bind)))
-              (let* ((map (if (keywordp (car bind))
-                              (intern (substring (symbol-name (car bind)) 1))
-                            (car bind)))
-                     (pkg (leaf-plist-get :package (cdr bind)))
-                     (pkgs (if (atom pkg) `(,pkg) pkg))
-                     (elmbind (if pkg (nthcdr 3 bind) (nthcdr 1 bind)))
-                     (elmbinds (if (funcall pairp (car elmbind))
-                                   elmbind (car elmbind)))
-                     (form `(progn
-                              ,@(mapcar
-                                 (lambda (elm)
-                                   (leaf-keywords--check-chord (car elm))
-                                   (push (cdr elm) fns)
-                                   `(leaf-key-chord ,(car elm) #',(cdr elm) ',map))
-                                 elmbinds))))
-                (push (if pkg bind
-                        `(,(intern (concat ":" (symbol-name map)))
-                          :package ,dryrun-name
-                          ,@elmbinds))
-                      bds)
-                (when pkg
-                  (dolist (elmpkg pkgs)
-                    (setq form `(eval-after-load ',elmpkg ',form))))
-                (push form forms)))
-             (t
-              (mapcar (lambda (elm) (funcall recurfn elm)) bind)))))
-    (funcall recurfn bind)
-    (if dryrun-name `'(,(nreverse bds) ,(nreverse fns))
-      (if (cdr forms) `(progn ,@(nreverse forms)) (car forms)))))
+If DRYRUN-NAME is non-nil, return a quoted list of the normalized
+bindings and autoload candidates instead of binding anything.
+Named maps without an explicit :package get DRYRUN-NAME."
+  (let ((result (leaf-keywords--expand-chords bind dryrun-name)))
+    (if dryrun-name `',result result)))
 
 ;;;###autoload
 (defmacro leaf-key-chords* (bind)
-  "Similar to `leaf-key-chords', but overrides any mode-specific bindings for BIND."
-  (let ((binds (if (and (atom (car bind)) (atom (cdr bind)))
-                   `(,bind) bind)))
-    `(leaf-key-chords (:leaf-key-override-global-map ,@binds))))
+  "Bind the chord pairs in BIND, defaulting to the override map.
+Explicitly named maps retain their meaning from `leaf-key-chords'."
+  (let (pairs groups)
+    (leaf-keywords--map-chords
+     bind
+     (lambda (pair) (push pair pairs))
+     (lambda (group)
+       (when pairs
+         (push (cons :leaf-key-override-global-map (nreverse pairs)) groups)
+         (setq pairs nil))
+       (push group groups)))
+    (when pairs
+      (push (cons :leaf-key-override-global-map (nreverse pairs)) groups))
+    (when groups
+      `(leaf-key-chords ,(if (cdr groups) (nreverse groups) (car groups))))))
 
 
 ;;; Handlers
+
+(defun leaf-keywords--combine-mode-hooks (entries)
+  "Group normalized ENTRIES by hook, preserving the order of each body."
+  (let (groups)
+    (dolist (entry entries)
+      (let* ((hook (car entry))
+             (body (cadr entry))
+             (previous (assq hook groups)))
+        (if previous
+            (setcdr previous (append (cdr previous) body))
+          (push (cons hook (copy-sequence body)) groups))))
+    (nreverse groups)))
 
 (defmacro leaf-keywords-handler-mode-hook (name hook &rest body)
   "Handler define hook function for HOOK in NAME leaf block."

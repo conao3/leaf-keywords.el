@@ -1917,6 +1917,106 @@ Example
                        ("jk" . undo)
                        ("fi" . find-file))))))
 
+(defvar leaf-keywords-test-map)
+(defvar leaf-keywords-test-mode-hook)
+(defvar leaf-keywords-test-other-mode-hook)
+(defvar leaf-keywords-test-events)
+
+(cort-deftest leaf/chord-expansion-edge-cases
+  '((:equal
+     (macroexpand-1
+      '(leaf-key-chords (:leaf-keywords-test-map ([106 107] . #'ignore)) example))
+     ''(((:leaf-keywords-test-map :package example ([106 107] function ignore)))
+        (ignore)))
+    (:equal
+     (macroexpand-1 '(leaf example :chord nil :chord* nil :config (ignore)))
+     '(prog1 'example (ignore)))
+    (:equal
+     (macroexpand-1
+      '(leaf example :chord ("jk" . (lambda () (interactive) :inline))))
+     '(prog1 'example
+        (leaf-key-chords (("jk" . (lambda () (interactive) :inline))))))))
+
+(cort-deftest leaf/chord-keymap-runtime
+  '((:equal
+     '(t :first :first :local :last ignore nil nil nil)
+     (let ((leaf-key-override-global-map (make-sparse-keymap))
+           (leaf-keywords-test-map (make-sparse-keymap))
+           (leaf-key-bindlist nil))
+       (eval '(leaf leaf-keywords-test
+                :chord* ((("jk" . (lambda () (interactive) :first)))
+                         (:leaf-keywords-test-map :package nil
+                          (("ui" . #'ignore))
+                          (([110 109] . (lambda () (interactive) :local))))
+                         ("lm" . (lambda () (interactive) :last)))))
+       (let ((first (lookup-key leaf-key-override-global-map [key-chord ?j ?k]))
+             (reverse (lookup-key leaf-key-override-global-map [key-chord ?k ?j]))
+             (local (lookup-key leaf-keywords-test-map [key-chord ?m ?n]))
+             (last (lookup-key leaf-key-override-global-map [key-chord ?l ?m])))
+         (eval '(leaf leaf-keywords-test
+                  :chord* ("jk" . nil)))
+         (list (commandp first) (funcall first) (funcall reverse)
+               (funcall local) (funcall last)
+               (lookup-key leaf-keywords-test-map [key-chord ?u ?i])
+               (commandp (lookup-key leaf-key-override-global-map [key-chord ?j ?k]))
+               (commandp (lookup-key leaf-key-override-global-map [key-chord ?k ?j]))
+               (commandp (lookup-key leaf-key-override-global-map [key-chord ?u ?i]))))))
+    (:equal
+     '(nil nil ignore ignore)
+     (let ((features (copy-sequence features))
+           (after-load-alist nil)
+           (load-file-name nil)
+           (leaf-keywords-test-map (make-sparse-keymap))
+           (leaf-key-bindlist nil))
+       (eval '(leaf leaf-keywords-test-owner
+                :chord (:leaf-keywords-test-map ("ab" . ignore))
+                :chord (:leaf-keywords-test-map
+                        :package (leaf-keywords-test-a leaf-keywords-test-b)
+                        ("cd" . ignore))))
+       (let ((before (commandp (lookup-key leaf-keywords-test-map [key-chord ?a ?b]))))
+         (provide 'leaf-keywords-test-owner)
+         (provide 'leaf-keywords-test-b)
+         (let ((partial (commandp (lookup-key leaf-keywords-test-map [key-chord ?c ?d]))))
+           (provide 'leaf-keywords-test-a)
+           (list before partial
+                 (lookup-key leaf-keywords-test-map [key-chord ?a ?b])
+                 (lookup-key leaf-keywords-test-map [key-chord ?d ?c]))))))
+    (:equal
+     '((?j ?k) (?l ?l))
+     (let ((leaf-keywords-test-map (make-sparse-keymap))
+           (leaf-key-bindlist nil)
+           registered)
+       (cl-letf (((symbol-function 'key-chord-register-keys)
+                  (lambda (key1 key2) (push (list key1 key2) registered))))
+         (eval '(leaf leaf-keywords-test
+                  :chord (:leaf-keywords-test-map :package nil
+                          ("jk" . ignore) ("ll" . ignore) ("jk" . nil)))))
+       (nreverse registered)))))
+
+(cort-deftest leaf/repeated-mode-hook
+  '((:equal
+     '(1 (:first :shared :last) (:shared))
+     (let ((leaf-keywords-test-mode-hook nil)
+           (leaf-keywords-test-other-mode-hook nil)
+           (leaf-keywords-test-events nil))
+       (unwind-protect
+           (progn
+             (eval '(leaf leaf-keywords-test
+                      :mode-hook
+                      (push :first leaf-keywords-test-events)
+                      (leaf-keywords-test-mode-hook leaf-keywords-test-other-mode-hook
+                       . ((push :shared leaf-keywords-test-events)))
+                      :mode-hook
+                      (push :last leaf-keywords-test-events)))
+             (run-hooks 'leaf-keywords-test-mode-hook)
+             (let ((default (reverse leaf-keywords-test-events)))
+               (setq leaf-keywords-test-events nil)
+               (run-hooks 'leaf-keywords-test-other-mode-hook)
+               (list (length leaf-keywords-test-mode-hook)
+                     default leaf-keywords-test-events)))
+         (fmakunbound 'leaf-keywords-mode-hook--leaf-keywords-test--leaf-keywords-test-mode-hook)
+         (fmakunbound 'leaf-keywords-mode-hook--leaf-keywords-test--leaf-keywords-test-other-mode-hook))))))
+
 ;; (provide 'leaf-keywords-tests)
 
 ;; Local Variables:

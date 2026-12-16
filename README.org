@@ -38,7 +38,6 @@
   - [[#delight-keyword][:delight keyword]]
 - [[#misc-keywords][Misc keywords]]
   - [[#grugru-keyword][:grugru keyword]]
-  - [[#defaults-keyword][:defaults keyword]]
 - [[#information][Information]]
   - [[#donation][Donation]]
   - [[#community][Community]]
@@ -53,7 +52,7 @@
 * Description
 ~leaf.el~ is yet another [[https://github.com/jwiegley/use-package][use-package]].
 
-~leaf-keywords.el~ add additional keywords for [[https://github.com/conao3/leaf.el][leaf.el]].
+~leaf-keywords.el~ adds additional keywords for [[https://github.com/conao3/leaf.el][leaf.el]].
 
 * Install
 ** MELPA
@@ -138,7 +137,7 @@ You declaratively tell the ~leaf~ to configure the package using special keyword
 
 * Ensure keywords
 ** :package, :ensure keywords
-These keywords are buildin. Info is [[https://github.com/conao3/leaf.el#package-ensure-keywords][here]].
+These keywords are built in. Info is [[https://github.com/conao3/leaf.el#package-ensure-keywords][here]].
 
 #+begin_src emacs-lisp
   (cort-deftest-with-macroexpand leaf/package
@@ -190,7 +189,7 @@ These keywords are buildin. Info is [[https://github.com/conao3/leaf.el#package-
 #+end_src
 
 ** :feather keyword
-~:feather~ keyword provede frontend of ~feather~.
+~:feather~ provides a front end for ~feather~ and remains available for existing configurations.
 
 Like most ~:package~, but use ~feather-add-after-installed-hook-sexp~ to set up an S-exp like ~:config~ so that feather expects it.
 If a leaf block specifies multiple packages to install, the S-exp is set to execute after the last package is installed.
@@ -439,7 +438,7 @@ Given a list, the arguments are passed as is to ~straight-use-package~.
 #+end_src
 
 ** :elpaca keyword
-~:eplaca~ provides a frontend for ~elpaca~.
+~:elpaca~ provides a frontend for ~elpaca~.
 
 If you specify ~t~, leaf assumes that you specified the name of the leaf-block.
 
@@ -602,8 +601,8 @@ If you specify ~t~, leaf assumes that you specified the name of the leaf-block.
 #+end_src
 
 * Bind keywords
-** :bind :bind* keywords
-These keywords are buildin. Info is [[https://github.com/conao3/leaf.el#bind-bind-keywords][here]].
+** :bind, :bind* keywords
+These keywords are built in. Info is [[https://github.com/conao3/leaf.el#bind-bind-keywords][here]].
 
 #+begin_src emacs-lisp
   (cort-deftest-with-macroexpand leaf/bind
@@ -1066,158 +1065,31 @@ Each definition is passed to ~transient-define-prefix~. You can also pass a nest
              ("P" "Push" dired-git-push)
              ("!" "Run" dired-git-run)]])))))
 #+end_src
-** :chord :chord* keywords
-~:chord~ and ~:chord*~ provide frontend for ~leaf-key-chord~ which bind key for [[https://github.com/emacsorphanage/key-chord][key-chord]].
+** :chord, :chord* keywords
+~:chord~ and ~:chord*~ define bindings for [[https://github.com/emacsorphanage/key-chord][key-chord]].
+Install ~key-chord~ and enable ~key-chord-mode~ to invoke these bindings by typing the two keys together.
 
-The usage and notes are the same as for the ~:bind~ keyword.
+A chord is a string or vector of exactly two byte values (0–255).
+Use ~(KEY . COMMAND)~ to bind it and ~(KEY . nil)~ to clear it in both key orders.
+~COMMAND~ can be an interactive function symbol or an inline interactive lambda.
+~:chord~ defaults to ~global-map~; ~:chord*~ defaults to ~leaf-key-override-global-map~.
+Explicitly named maps work with either keyword.
+
+In a named map group, omitting ~:package~ waits for the leaf block's feature.
+Name another feature (or a list of features) to wait for it instead.
+Use ~:package nil~ if the map is already defined and the binding should take effect immediately.
 
 #+begin_src emacs-lisp
-  (cort-deftest-with-macroexpand leaf/chord
-    '(((leaf macrostep
-         :ensure t
-         :chord (("jk" . macrostep-expand)))
-       (prog1 'macrostep
-         (autoload #'macrostep-expand "macrostep" nil t)
-         (leaf-handler-package macrostep macrostep nil)
-         (eval-after-load 'key-chord
-           '(progn
-              (leaf-key-chords
-               (("jk" . macrostep-expand)))))))
+  (leaf emacs
+    :chord ("jk" . keyboard-quit)
+    :chord* ("jl" . (lambda () (interactive) (message "Chord pressed")))
+            (:isearch-mode-map :package isearch
+             ("uu" . isearch-repeat-backward)))
 
-      ((leaf macrostep
-         :ensure t
-         :chord ("jk" . macrostep-expand))
-       (prog1 'macrostep
-         (autoload #'macrostep-expand "macrostep" nil t)
-         (leaf-handler-package macrostep macrostep nil)
-         (eval-after-load 'key-chord
-           '(progn
-              (leaf-key-chords
-               (("jk" . macrostep-expand)))))))
-
-      ((leaf color-moccur
-         :chord
-         ("jk" . moccur)
-         ("fi" . isearch-moccur))
-       (prog1 'color-moccur
-         (autoload #'moccur "color-moccur" nil t)
-         (autoload #'isearch-moccur "color-moccur" nil t)
-         (eval-after-load 'key-chord
-           '(progn
-              (leaf-key-chords
-               (("jk" . moccur)
-                ("fi" . isearch-moccur)))))))
-
-      ((leaf color-moccur
-         :chord (("jk" . moccur)
-                 ("fi" . isearch-moccur)))
-       (prog1 'color-moccur
-         (autoload #'moccur "color-moccur" nil t)
-         (autoload #'isearch-moccur "color-moccur" nil t)
-         (eval-after-load 'key-chord
-           '(progn
-              (leaf-key-chords
-               (("jk" . moccur)
-                ("fi" . isearch-moccur)))))))
-
-      ((leaf color-moccur
-         :chord
-         ("jk" . nil)
-         ("fi" . isearch-moccur))
-       (prog1 'color-moccur
-         (autoload #'isearch-moccur "color-moccur" nil t)
-         (eval-after-load 'key-chord
-           '(progn
-              (leaf-key-chords
-               (("jk")
-                ("fi" . isearch-moccur)))))))
-
-      ((leaf color-moccur
-         :chord (("jk" . nil)
-                 ("fi" . isearch-moccur)))
-       (prog1 'color-moccur
-         (autoload #'isearch-moccur "color-moccur" nil t)
-         (eval-after-load 'key-chord
-           '(progn
-              (leaf-key-chords
-               (("jk")
-                ("fi" . isearch-moccur)))))))
-
-      ((leaf color-moccur
-         :chord
-         ("jk" . moccur)
-         (:isearch-mode-map
-          :package isearch
-          ("ji" . isearch-moccur)
-          ("jo" . isearch-moccur-all)))
-       (prog1 'color-moccur
-         (autoload #'moccur "color-moccur" nil t)
-         (autoload #'isearch-moccur "color-moccur" nil t)
-         (autoload #'isearch-moccur-all "color-moccur" nil t)
-         (eval-after-load 'key-chord
-           '(progn
-              (leaf-key-chords
-               (("jk" . moccur)
-                (:isearch-mode-map
-                 :package isearch
-                 ("ji" . isearch-moccur)
-                 ("jo" . isearch-moccur-all))))))))
-
-      ((leaf color-moccur
-         :chord (("jk" . moccur)
-                 (:isearch-mode-map
-                  :package isearch
-                  ("ji" . isearch-moccur)
-                  ("jo" . isearch-moccur-all))))
-       (prog1 'color-moccur
-         (autoload #'moccur "color-moccur" nil t)
-         (autoload #'isearch-moccur "color-moccur" nil t)
-         (autoload #'isearch-moccur-all "color-moccur" nil t)
-         (eval-after-load 'key-chord
-           '(progn
-              (leaf-key-chords
-               (("jk" . moccur)
-                (:isearch-mode-map
-                 :package isearch
-                 ("ji" . isearch-moccur)
-                 ("jo" . isearch-moccur-all))))))))
-
-      ;; you also use symbol instead of keyword to specify keymap
-      ((leaf color-moccur
-         :chord (("jk" . moccur)
-                 (isearch-mode-map
-                  :package isearch
-                  ("ji" . isearch-moccur)
-                  ("jo" . isearch-moccur-all))))
-       (prog1 'color-moccur
-         (autoload #'moccur "color-moccur" nil t)
-         (autoload #'isearch-moccur "color-moccur" nil t)
-         (autoload #'isearch-moccur-all "color-moccur" nil t)
-         (eval-after-load 'key-chord
-           '(progn
-              (leaf-key-chords
-               (("jk" . moccur)
-                (isearch-mode-map
-                 :package isearch
-                 ("ji" . isearch-moccur)
-                 ("jo" . isearch-moccur-all))))))))))
-
-  (cort-deftest-with-macroexpand leaf/leaf-key-chord
-    '(((leaf-key-chord "jj" 'undo 'c-mode-map)
-       (leaf-key [key-chord 106 106] 'undo 'c-mode-map))
-
-      ((leaf-key-chord "jk" 'undo 'c-mode-map)
-       (progn
-         (leaf-key [key-chord 106 107] 'undo 'c-mode-map)
-         (leaf-key [key-chord 107 106] 'undo 'c-mode-map)))
-
-      ((leaf-key-chord "jj" 'undo)
-       (leaf-key [key-chord 106 106] 'undo nil))
-
-      ((leaf-key-chord "jk" 'undo)
-       (progn
-         (leaf-key [key-chord 106 107] 'undo nil)
-         (leaf-key [key-chord 107 106] 'undo nil)))))
+  (defvar my-chord-map (make-sparse-keymap))
+  (leaf my-chords
+    :chord (:my-chord-map :package nil
+            ("jk" . keyboard-quit)))
 #+end_src
 
 ** :smartrep, :smartrep* keywords
@@ -1526,6 +1398,7 @@ Functions registered in hooks are automatically declared function as names like 
 If you write multiple expressions like ~:config~, the hook name is guessed from ~leaf-name~ and the function is registered to the guessed hook.
 
 To specify the hook name explicitly, specify a hook symbol in ~car~ and a list of S expressions in ~cdr~.
+Within a single leaf block, forms targeting the same hook run in the order you wrote them, even across repeated ~:mode-hook~ clauses.
 
 #+begin_src emacs-lisp
   (cort-deftest-with-macroexpand leaf/mode-hook
@@ -1907,67 +1780,6 @@ these rules, you cannot omit target =major-mode=.
            (symbol "log" "log10")))))))
 #+end_src
 
-** :defaults keyword
-This is a keyword that calls a dynamically named function.
-
-If you define various settings for this function in a separate
-file, you may be able to reduce the number of lines in
-init.el.  This is a one of use case of this.
-
-Also, if you distribute the functions to be used, someone can use
-your recommended settings.
-
-#+begin_src emacs-lisp
-  (cort-deftest-with-macroexpand leaf/defaults
-    '(((leaf helm
-         :ensure t
-         :defaults t)
-       (prog1 'helm
-         (leaf-handler-package helm helm nil)
-         (leaf-keywords-defaults--leaf/helm)))
-
-      ((leaf helm
-         :when nil
-         :ensure t
-         :defaults t)
-       (prog1 'helm
-         (when nil
-           (leaf-handler-package helm helm nil)
-           (leaf-keywords-defaults--leaf/helm))))
-
-      ((leaf helm
-         :ensure t
-         :defaults conao3)
-       (prog1 'helm
-         (leaf-handler-package helm helm nil)
-         (leaf-keywords-defaults--conao3/helm)))
-
-      ((leaf helm
-         :ensure t
-         :defaults conao3 garario3)
-       (prog1 'helm
-         (leaf-handler-package helm helm nil)
-         (leaf-keywords-defaults--conao3/helm)
-         (leaf-keywords-defaults--garario3/helm)))
-
-      ((leaf helm
-         :ensure t
-         :defaults conao3
-         :defaults garario3)
-       (prog1 'helm
-         (leaf-handler-package helm helm nil)
-         (leaf-keywords-defaults--conao3/helm)
-         (leaf-keywords-defaults--garario3/helm)))
-
-      ((leaf helm
-         :ensure t
-         :defaults nil
-         :defaults conao3
-         :defaults garario3)
-       (prog1 'helm
-         (leaf-handler-package helm helm nil)))))
-#+end_src
-
 * Information
 ** Donation
 I love OSS and I am dreaming of working on it as *full-time* job.
@@ -2078,6 +1890,8 @@ Note: ~macrostep~ return ~function~ instead of #', replace it via follow regexp 
 #+end_quote
 
 ** Migration
+The old ~:defaults~ keyword is not available.  Use ~:config~ to call your configuration function explicitly.
+
 *** leaf-keywords v1.0 to v2.0
 **** Remove leaf-keywords-after-load
 We also have ~leaf-keywords-after-require~, it's confusing.
