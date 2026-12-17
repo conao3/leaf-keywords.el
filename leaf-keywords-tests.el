@@ -197,6 +197,18 @@ Example
        (prog1 'foo (run foo (b a)) (finish))
        t t t t))))
 
+(cort-deftest-with-macroexpand leaf/comment
+  '(((leaf foo
+       :comment "Notes about foo"
+       :config (foo-init))
+     (prog1 'foo
+       (foo-init)))
+    ((leaf foo
+       :comment "First note" "Second note"
+       :config (foo-init))
+     (prog1 'foo
+       (foo-init)))))
+
 (cort-deftest-with-macroexpand leaf/diminish
   '(((leaf autorevert
        :diminish t)

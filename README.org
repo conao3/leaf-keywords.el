@@ -39,11 +39,13 @@
   - [[#delight-keyword][:delight keyword]]
 - [[#misc-keywords][Misc keywords]]
   - [[#grugru-keyword][:grugru keyword]]
+  - [[#comment-keyword][:comment keyword]]
 - [[#information][Information]]
   - [[#donation][Donation]]
   - [[#community][Community]]
   - [[#contribution][Contribution]]
-    - [[#define-new-keywords][Define new keywords]]
+    - [[#define-custom-keywords-in-your-initel][Define custom keywords in your init.el]]
+    - [[#define-built-in-keywords-in-leaf-keywordsel][Define built-in keywords in leaf-keywords.el]]
   - [[#migration][Migration]]
   - [[#license][License]]
   - [[#author][Author]]
@@ -57,23 +59,13 @@
 
 * Install
 ** MELPA
-~leaf.el~ and ~leaf-keywords.el~ can install with package.el from MELPA, so sample instration code is below.
-
-In order to work from Emacs-22, the package manager and the key binding manager
-that accompanies ~leaf~ must also be developed with the assumption that they will work from Emacs-22.
-
-I have plans to develop it, but it's not finished yet.
-
-Package to be developed
-  - [[https://github.com/conao3/feather.el][feather.el]] instead of ~package.el~
-  - leaf-key.el instead of ~bind-key~ -> (Achieved! Now ~leaf~ builtin)
+~leaf.el~ and ~leaf-keywords.el~ can be installed from MELPA with ~package.el~ (requires Emacs 24.4+ and ~leaf~ 4.5.5+).
 
 #+begin_src emacs-lisp
   (prog1 "prepare leaf"
     (prog1 "package"
       (custom-set-variables
-       '(package-archives '(("org"   . "https://orgmode.org/elpa/")
-                            ("melpa" . "https://melpa.org/packages/")
+       '(package-archives '(("melpa" . "https://melpa.org/packages/")
                             ("gnu"   . "https://elpa.gnu.org/packages/"))))
       (package-initialize))
 
@@ -92,10 +84,10 @@ Package to be developed
         :config (leaf-keywords-init)))
 
     (prog1 "optional packages for leaf-keywords"
-      ;; optional packages if you want to use :hydra, :el-get,,,
+      ;; optional packages if you want to use :hydra, :el-get, :blackout, ...
       (leaf hydra :ensure t)
       (leaf el-get :ensure t
-        :custom ((el-get-git-shallow-clone  . t)))))
+        :custom ((el-get-git-shallow-clone . t)))))
 #+end_src
 
 ** Manual install
@@ -1814,6 +1806,20 @@ these rules, you cannot omit target =major-mode=.
            (symbol "log" "log10")))))))
 #+end_src
 
+** :comment keyword
+~:comment~ is a documentation keyword that ignores its arguments during expansion.
+Unlike other keywords in ~leaf-keywords.el~, it does not require an external package
+and is kept for existing configurations.
+
+#+begin_src emacs-lisp
+  (cort-deftest-with-macroexpand leaf/comment
+    '(((leaf foo
+         :comment "Notes about foo"
+         :config (foo-init))
+       (prog1 'foo
+         (foo-init)))))
+#+end_src
+
 * Information
 ** Donation
 I love OSS and I am dreaming of working on it as *full-time* job.
@@ -1829,99 +1835,45 @@ You can use github issues, but you can also use [[https://join.slack.com/t/conao
 if you want a more casual conversation.
 
 ** Contribution
-We welcome PR!
-Travis Cl test ~leaf-test.el~ with all Emacs version 24.4 or above.
+PRs are welcome, especially for actively maintained external packages with tests and README examples.
+GitHub Actions runs ~make test~ across Emacs 24.4 through 31.1 (plus snapshot) and runs ~make lint~
+(~package-lint~ + ~checkdoc~) and latest ~leaf~ integration checks on Emacs 31.1.
 
-I think that it is difficult to prepare the environment locally,
-so I think that it is good to throw PR and test Travis for the time being!
-Feel free throw PR!
+You can run the same checks locally:
 
-*** Define new keywords
-The following script is useful for adding keywords. This is a simplified ~leaf~ macro for ~*scratch*~.
-
-You first design the list that the normalizer should return and define the keyword processor.
-Then trial-and-error builds the normalizer by this script, and by typing ~C-M-x (eval-defun)~ at the beginning of ~defcustom~,
-it can be overwrite variable and recognized by ~leaf~ (At that time the function to specify ~:set~ is executed.).
-
-Once you have the S-expression expected from [[https://github.com/joddie/macrostep][macrostep]], let ~leaf-keywords-test.el~ define multiple tests
-to ensure that they will execute correctly into the future.
-
-#+begin_src emacs-lisp
-  (let ((name 'leaf)
-        (args '(;; << Your new leaf argument >>
-                :combo (("="   . (" = " " == " " === " ))
-                        ("=>"  . " => ")
-                        ("C-a" . (back-to-indentation move-beginning-of-line beginning-of-buffer key-combo-return))
-                        ("C-e" . (move-end-of-line end-of-buffer key-combo-return))))))
-
-    ;; call `leaf'
-    (let* ((leaf--autoload)
-           ;; omit `leaf-append-defaults' to debug
-           (args* (leaf-sort-values-plist
-                   (leaf-normalize-plist args 'merge 'eval))))
-
-      ;; call `leaf-process-keywords'
-      (let ((name name) (plist args*) (raw args*))
-        (let* ((leaf--name    name)
-               (leaf--key     (pop plist))
-               (leaf--keyname (substring (symbol-name leaf--key) 1))
-               (leaf--value   (pop plist))
-               (leaf--raw     raw)
-               (leaf--rest    plist)
-               (leaf--body))
-          ;; renew (normalize) leaf--value, save follow expansion in leaf--body
-          (setq leaf--value
-                (cond
-
-                 ;; << Your new normalizer >>
-                 ((memq leaf--key '(:combo :combo*))
-                  (let ((map (if (eq :combo leaf--key) 'global-map 'leaf-key-override-global-map))
-                        (val) (fns))
-                    (setq val (mapcan
-                               (lambda (elm)
-                                 (cond
-                                  ((and (listp elm)
-                                        (listp (car elm))
-                                        (listp (caar elm)))
-                                   (mapcan
-                                    (lambda (el)
-                                      (let ((emap  (and (symbolp (car el)) (car el)))   ; el's map
-                                            (binds (if (leaf-pairp (car el)) el (cdr el))))
-                                        (mapcar
-                                         (lambda (el)
-                                           (setq fns (append fns (if (listp (cdr el)) (cdr el) `(,(cdr el)))))
-                                           `(,(or emap map) ,(car el) ,(if (stringp (cdr el)) (cdr el) `',(cdr el))))
-                                         binds)))
-                                    elm))
-                                  ((listp elm)
-                                   (let ((emap  (and (symbolp (car elm)) (car elm)))    ; elm's map
-                                         (binds (if (leaf-pairp (car elm)) elm (cdr elm))))
-                                     (mapcar
-                                      (lambda (el)
-                                        (setq fns (append fns (if (listp (cdr el)) (cdr el) `(,(cdr el)))))
-                                        `(,(or emap map) ,(car el) ,(if (stringp (cdr el)) (cdr el) `',(cdr el))))
-                                      binds)))))
-                               leaf--value))
-                    `(,val ,(delq nil (mapcar (lambda (elm) (when (symbolp elm) elm)) fns)))))))
-
-          (pp `((:dummy)
-                ========== leaf--value
-                ,leaf--value
-                (:dummy)
-                ========== leaf--body
-                (progn
-                  ,@(eval (plist-get leaf-keywords leaf--key)))
-                ))
-          nil))))
+#+begin_src bash
+  make test
+  make lint
 #+end_src
 
-Note: ~macrostep~ return ~function~ instead of #', replace it via follow regexp by ~C-M-% (query-replace-regexp)~.
+*** Define custom keywords in your init.el
+To add your own keywords without modifying ~leaf-keywords.el~, append them through the
+position-specific ~defcustom~ variables (~leaf-keywords-before-protection~,
+~leaf-keywords-documentation-keywords~, ~leaf-keywords-before-conditions~,
+~leaf-keywords-after-conditions~, ~leaf-keywords-before-require~,
+~leaf-keywords-after-require~, ~leaf-keywords-after-config~) and ~leaf-keywords-normalize~.
+Direct edits to ~leaf-keywords~ or ~leaf-normalize~ are overwritten when ~leaf-keywords-init~ runs again.
 
-#+begin_quote
-(autoload
-         (function \([^ ]*\))
-         \([^ ]*\) → (autoload #'\1 \2
-#+end_quote
+#+begin_src emacs-lisp
+  (leaf leaf-keywords
+    :ensure t
+    :config
+    (customize-set-variable
+     'leaf-keywords-before-require
+     (append leaf-keywords-before-require
+             '(:my-log `((message "Loading %s: %S" ',leaf--name ',leaf--value)
+                         ,@leaf--body))))
+    (leaf-keywords-init))
+#+end_src
+
+*** Define built-in keywords in leaf-keywords.el
+Built-in keywords are declared in ~leaf-keywords--specs~ together with compiled
+~leaf-keywords--normalize-*~ and ~leaf-keywords--expand-*~ functions in ~leaf-keywords.el~.
+
+1. Add a normalizer ~(defun leaf-keywords--normalize-<name> (key name value) ...)~ (or ~nil~ to use ~leaf~'s default normalization) and an expander ~(defun leaf-keywords--expand-<name> (key name value body) ...)~.
+2. Register the entry in ~leaf-keywords--specs~ under the appropriate slot with optional ~:package~ or ~:autoload~ metadata.
+3. Add macroexpand tests in ~leaf-keywords-tests.el~ (without requiring the external package to be installed) and usage examples in ~README.org~.
+4. Verify with ~make test~ and ~make lint~.
 
 ** Migration
 The old ~:defaults~ keyword is not available.  Use ~:config~ to call your configuration function explicitly.
