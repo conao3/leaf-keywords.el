@@ -93,8 +93,8 @@
 ;;  support macros for test definition
 ;;
 
-(defmacro cort-deftest-with-macroexpand (name form)
-  "Return `cort-deftest' compare by `equal' for NAME, FORM.
+(defmacro cort-deftest-with-macroexpand (name form &optional bindings)
+  "Compare expansions in FORM by `equal' under NAME with optional BINDINGS.
 
 Example
   (p (cort-deftest-with-equal leaf/disabled
@@ -108,7 +108,7 @@ Example
      ',(mapcar (lambda (elm)
                  `(:equal
                    ',(cadr elm)
-                   (macroexpand-1 ',(car elm))))
+                   (let ,bindings (macroexpand-1 ',(car elm)))))
                (cadr form))))
 
 (defmacro match-expansion-let (letform form expect)
@@ -162,6 +162,40 @@ Example
          (leaf-keywords-init))
        (nreverse loaded))
      '(cl key-combo))))
+
+(cort-deftest leaf/keyword-customization
+  '((:equal
+     (let ((leaf-keywords leaf-keywords)
+           (leaf-normalize leaf-normalize)
+           (leaf-keywords-raw-keywords leaf-keywords-raw-keywords)
+           (leaf-keywords-raw-normalize leaf-keywords-raw-normalize)
+           (leaf-keywords--installed-keywords leaf-keywords--installed-keywords)
+           (leaf-keywords--installed-normalize leaf-keywords--installed-normalize)
+           (leaf-keywords-packages-list nil)
+           (leaf-keywords-before-require leaf-keywords-before-require)
+           (leaf-keywords-normalize leaf-keywords-normalize)
+           (form '(leaf foo :test-raw a b :config (finish)))
+           (definition '(:test-raw (cons (list 'run leaf--name leaf--value) leaf--body)))
+           (rule '((eq leaf--key :test-raw) (reverse leaf--value))))
+       (funcall (get 'leaf-keywords-before-require 'custom-set)
+                'leaf-keywords-before-require
+                (append leaf-keywords-before-require definition))
+       (let ((before (macroexpand-1 form)))
+         (funcall (get 'leaf-keywords-normalize 'custom-set)
+                  'leaf-keywords-normalize (cons rule leaf-keywords-normalize))
+         (let ((after (macroexpand-1 form))
+               (keywords leaf-keywords)
+               (normalize leaf-normalize))
+           (dotimes (_ 3) (leaf-keywords-init t))
+           (list before after (macroexpand-1 form)
+                 (equal keywords leaf-keywords)
+                 (equal normalize leaf-normalize)
+                 (eq (plist-get leaf-keywords :test-raw) (cadr definition))
+                 (eq (car leaf-normalize) rule)))))
+     '((prog1 'foo (run foo (a b)) (finish))
+       (prog1 'foo (run foo (b a)) (finish))
+       (prog1 'foo (run foo (b a)) (finish))
+       t t t t))))
 
 (cort-deftest-with-macroexpand leaf/diminish
   '(((leaf autorevert
@@ -834,6 +868,62 @@ Example
        :ensure-system-package (prettier . "npm i -g prettier-plugin-svelte"))
      (prog1 'vterm
        (unless (executable-find "prettier") (async-shell-command "npm i -g prettier-plugin-svelte"))))))
+
+(cort-deftest-with-macroexpand leaf/general
+  '(((leaf foo
+       :general (:keymaps 'foo-mode-map :states 'normal "r" #'foo-run))
+     (prog1 'foo
+       (general-def :keymaps 'foo-mode-map :states 'normal "r" #'foo-run)))
+
+    ((leaf foo
+       :general (normal foo-mode-map "r" #'foo-run))
+     (prog1 'foo
+       (general-def normal foo-mode-map "r" #'foo-run)))
+
+    ((leaf foo
+       :general ("C-c a" #'foo-a)
+                ("C-c b" #'foo-b)
+       :general ("C-c c" #'foo-c))
+     (prog1 'foo
+       (general-def "C-c a" #'foo-a)
+       (general-def "C-c b" #'foo-b)
+       (general-def "C-c c" #'foo-c)))
+
+    ((leaf foo
+       :general (:states '(normal visual)
+                 "x" (lambda () (interactive) (foo-run))
+                 "y" '(foo-y :which-key "Run Y")))
+     (prog1 'foo
+       (general-def :states '(normal visual)
+                    "x" (lambda () (interactive) (foo-run))
+                    "y" '(foo-y :which-key "Run Y"))))
+
+    ((leaf foo :general nil :config (foo-init))
+     (prog1 'foo (foo-init)))
+
+    ((leaf foo :general nil ("a" #'foo-a) nil :require t)
+     (prog1 'foo
+       (general-def "a" #'foo-a)
+       (require 'foo)))
+
+    ((leaf foo
+       :commands foo-run
+       :general ("C-c r" #'foo-run)
+       :config (foo-init))
+     (prog1 'foo
+       (unless (fboundp 'foo-run) (autoload #'foo-run "foo" nil t))
+       (declare-function foo-run "foo")
+       (general-def "C-c r" #'foo-run)
+       (eval-after-load 'foo '(progn (foo-init)))))))
+
+(cort-deftest-with-macroexpand leaf/general-disabled
+  '(((leaf foo :general ("C-c r" #'foo-run) :config (foo-init))
+     (prog1 'foo (foo-init))))
+  ((leaf-expand-general nil)))
+
+(cort-deftest leaf/general-autoload
+  '((:equal (symbol-function 'general-def) '(autoload "general" nil nil macro))
+    (:equal (memq 'general leaf-keywords-packages-list) nil)))
 
 (cort-deftest-with-macroexpand leaf/chord
   '(((leaf macrostep

@@ -29,6 +29,7 @@
   - [[#hydra-mode-hydra-pretty-hydra-keyword][:hydra, :mode-hydra, :pretty-hydra keyword]]
   - [[#chord-chord-keywords][:chord, :chord* keywords]]
   - [[#transient-keyword][:transient keyword]]
+  - [[#general-keyword][:general keyword]]
   - [[#smartrep-smartrep-keywords][:smartrep, :smartrep* keywords]]
   - [[#combo-combo-keywords][:combo, :combo* keywords]]
   - [[#mode-hook-keyword][:mode-hook keyword]]
@@ -1090,6 +1091,37 @@ Use ~:package nil~ if the map is already defined and the binding should take eff
   (leaf my-chords
     :chord (:my-chord-map :package nil
             ("jk" . keyboard-quit)))
+#+end_src
+
+** :general keyword
+~:general~ passes each argument list to ~general-def~ from [[https://github.com/noctuid/general.el][general.el]].
+Install ~general~ to use these bindings. Leaf autoloads ~general-def~ and
+leaves command autoloads to ~:commands~.
+
+You can use keyword or positional arguments. Multiple lists and repeated
+~:general~ clauses keep their order. Leaf skips ~nil~ and passes quoted
+forms, lambdas, and extended definitions through unchanged.
+
+#+begin_src emacs-lisp
+  (cort-deftest-with-macroexpand leaf/general
+    '(((leaf foo
+         :general (:keymaps 'foo-mode-map :states 'normal "r" #'foo-run))
+       (prog1 'foo
+         (general-def :keymaps 'foo-mode-map :states 'normal "r" #'foo-run)))
+
+      ((leaf foo
+         :general (normal foo-mode-map "r" #'foo-run))
+       (prog1 'foo
+         (general-def normal foo-mode-map "r" #'foo-run)))
+
+      ((leaf foo
+         :general ("C-c a" #'foo-a)
+                  ("C-c b" #'foo-b)
+         :general ("C-c c" #'foo-c))
+       (prog1 'foo
+         (general-def "C-c a" #'foo-a)
+         (general-def "C-c b" #'foo-b)
+         (general-def "C-c c" #'foo-c)))))
 #+end_src
 
 ** :smartrep, :smartrep* keywords

@@ -33,11 +33,8 @@
 ;;; Code:
 
 (require 'cl-lib)
+(require 'subr-x)
 (require 'leaf)
-
-(autoload 'transient-define-prefix "transient" nil nil 'macro)
-(autoload 'el-get-bundle "el-get-bundle" nil nil 'macro)
-(autoload 'blackout "blackout")
 
 (defgroup leaf-keywords nil
   "Additional keywords for `leaf'."
@@ -59,27 +56,99 @@
   (when leaf-keywords-init-frg
     (leaf-keywords-init)))
 
-;;; implementation
+;;; Keyword declarations
+
+(defconst leaf-keywords--specs
+  '((before-protection)
+    (documentation-keywords
+     (:comment nil leaf-keywords--expand-comment))
+    (before-conditions)
+    (after-conditions
+     (:feather leaf-keywords--normalize-pairs leaf-keywords--expand-feather
+               :package (10 feather))
+     (:straight leaf-keywords--normalize-recipes leaf-keywords--expand-straight)
+     (:elpaca leaf-keywords--normalize-recipes leaf-keywords--expand-elpaca)
+     (:el-get leaf-keywords--normalize-el-get leaf-keywords--expand-el-get
+              :package (20 el-get) :autoload ("el-get-bundle" el-get-bundle macro))
+     (:ensure-system-package leaf-keywords--normalize-pairs
+                             leaf-keywords--expand-system-package
+                             :package (30 system-packages)))
+    (before-require
+     (:hydra leaf-keywords--normalize-hydra leaf-keywords--expand-hydra
+             :package (40 hydra))
+     (:mode-hydra leaf-keywords--normalize-pretty-hydra leaf-keywords--expand-mode-hydra
+                  :package (50 major-mode-hydra))
+     (:pretty-hydra leaf-keywords--normalize-pretty-hydra leaf-keywords--expand-pretty-hydra
+                    :package (60 pretty-hydra))
+     (:transient leaf-keywords--normalize-transient leaf-keywords--expand-transient
+                 :autoload ("transient" transient-define-prefix macro))
+     (:combo leaf-keywords--normalize-combo leaf-keywords--expand-combo
+             :package (70 key-combo))
+     (:combo* leaf-keywords--normalize-combo leaf-keywords--expand-combo)
+     (:smartrep leaf-keywords--normalize-smartrep leaf-keywords--expand-smartrep
+                :package (80 smartrep))
+     (:smartrep* leaf-keywords--normalize-smartrep leaf-keywords--expand-smartrep)
+     (:chord leaf-keywords--normalize-chord leaf-keywords--expand-chord
+             :package (90 key-chord))
+     (:chord* leaf-keywords--normalize-chord leaf-keywords--expand-chord)
+     (:general leaf-keywords--normalize-general leaf-keywords--expand-general
+               :autoload ("general" general-def macro))
+     (:mode-hook leaf-keywords--normalize-mode-hook leaf-keywords--expand-mode-hook))
+    (after-require
+     (:delight leaf-keywords--normalize-delight leaf-keywords--expand-delight
+               :package (120 delight))
+     (:diminish leaf-keywords--normalize-pairs leaf-keywords--expand-mode-line
+                :package (110 diminish))
+     (:blackout leaf-keywords--normalize-pairs leaf-keywords--expand-mode-line
+                :autoload ("blackout" blackout))
+     (:grugru leaf-keywords--normalize-grugru leaf-keywords--expand-grugru
+              :package (100 grugru)))
+    (after-config))
+  "Default keyword definitions grouped by insertion position.
+Each entry is (KEY NORMALIZER EXPANDER &rest OPTIONS).  A nil
+normalizer leaves normalization to Leaf.  The :autoload option
+gives (FILE FUNCTION TYPE) for `autoload'.  The :package option
+gives (ORDER FEATURE) to preserve package load order independently
+of expansion order.")
+
+(dolist (slot leaf-keywords--specs)
+  (dolist (entry (cdr slot))
+    (let ((args (plist-get (nthcdr 3 entry) :autoload)))
+      (when args (autoload (cadr args) (car args) nil nil (nth 2 args))))))
+
+(defun leaf-keywords--default-packages ()
+  "Return dependent packages in load order."
+  (let (packages)
+    (dolist (slot leaf-keywords--specs)
+      (dolist (entry (cdr slot))
+        (let ((package (plist-get (nthcdr 3 entry) :package)))
+          (when package (push package packages)))))
+    (mapcar #'cadr (sort packages (lambda (a b) (< (car a) (car b)))))))
+
+(defun leaf-keywords--default-keywords (position)
+  "Return default expansion forms for POSITION."
+  (cl-mapcan
+   (lambda (entry)
+     (list (car entry) `(,(nth 2 entry) leaf--key leaf--name leaf--value leaf--body)))
+   (cdr (assq position leaf-keywords--specs))))
+
+(defun leaf-keywords--default-normalize ()
+  "Return default normalization rules in declaration order."
+  (let (rules)
+    (dolist (slot leaf-keywords--specs)
+      (dolist (entry (cdr slot))
+        (when (cadr entry)
+          (push `((eq leaf--key ,(car entry))
+                  (,(cadr entry) leaf--key leaf--name leaf--value))
+                rules))))
+    (nreverse rules)))
 
 (defvar leaf-keywords-packages-list
-  (leaf-list
-   ;; `leaf-keywords-before-conditions'
-
-
-   ;; `leaf-keywords-after-conditions'
-   ;; straight users require straight.el or straight-x.el
-   ;; straight
-   feather el-get system-packages
-
-   ;; `leaf-keywords-before-require'
-   hydra major-mode-hydra pretty-hydra key-combo smartrep
-   key-chord grugru
-
-   ;; `leaf-keywords-after-require'
-   diminish delight)
+  (leaf-keywords--default-packages)
   "List of dependent packages.")
 
-(defcustom leaf-keywords-before-protection nil
+(defcustom leaf-keywords-before-protection
+  (leaf-keywords--default-keywords 'before-protection)
   "Additional `leaf-keywords' before protection.
 :disabled <this place> :leaf-protect"
   :set #'leaf-keywords-set-keywords
@@ -87,15 +156,15 @@
   :group 'leaf-keywords)
 
 (defcustom leaf-keywords-documentation-keywords
-  (leaf-list
-   :comment    `(,@leaf--body))
+  (leaf-keywords--default-keywords 'documentation-keywords)
   "Additional `leaf-keywords' documentation keywords.
 :doc :req :tag <this place> :file :url"
   :set #'leaf-keywords-set-keywords
   :type 'sexp
   :group 'leaf-keywords)
 
-(defcustom leaf-keywords-before-conditions nil
+(defcustom leaf-keywords-before-conditions
+  (leaf-keywords--default-keywords 'before-conditions)
   "Additional `leaf-keywords' before conditional branching.
 :leaf-protect ... :preface <this place> :when :unless :if"
   :set #'leaf-keywords-set-keywords
@@ -103,28 +172,7 @@
   :group 'leaf-keywords)
 
 (defcustom leaf-keywords-after-conditions
-  (leaf-list
-   :feather    `(,@(mapcar (lambda (elm) `(leaf-handler-package ,leaf--name ,(car elm) ,(cdr elm))) leaf--value)
-                 (feather-add-after-installed-hook-sexp ,(caar (last leaf--value)) ,@leaf--body))
-   :straight   `(,@(mapcar (lambda (elm) `(straight-use-package ',elm)) leaf--value) ,@leaf--body)
-   :elpaca     `(,@(mapcar (lambda (elm) `(elpaca ,elm)) (butlast leaf--value))
-                 ,@(if (null leaf--value) leaf--body `((elpaca ,@(last leaf--value) ,@leaf--body))))
-   :el-get     `(,@(mapcar (lambda (elm) `(el-get-bundle ,@elm)) leaf--value) ,@leaf--body)
-   :ensure-system-package
-   `(,@(mapcar (lambda (elm)
-                 (let ((a (car elm)) (d (cdr elm)))
-                   (cond
-                    ((null d)
-                     `(unless (executable-find ,(symbol-name a))
-                        (system-packages-install ,(symbol-name a))))
-                    ((symbolp d)
-                     `(unless ,(if (stringp a) `(file-exists-p ,a) `(executable-find ,(symbol-name a)))
-                        (system-packages-install ,(symbol-name d))))
-                    ((stringp d)
-                     `(unless ,(if (stringp a) `(file-exists-p ,a) `(executable-find ,(symbol-name a)))
-                        (async-shell-command ,d))))))
-               leaf--value)
-     ,@leaf--body))
+  (leaf-keywords--default-keywords 'after-conditions)
   "Additional `leaf-keywords' after conditional branching.
 :when :unless :if ... :ensure <this place> :after"
   :set #'leaf-keywords-set-keywords
@@ -132,42 +180,7 @@
   :group 'leaf-keywords)
 
 (defcustom leaf-keywords-before-require
-  (leaf-list
-   :hydra      (progn
-                 (leaf-register-autoload (cadr leaf--value) leaf--name)
-                 `(,@(mapcar (lambda (elm) `(defhydra ,@elm)) (car leaf--value)) ,@leaf--body))
-   :mode-hydra (progn
-                 (leaf-register-autoload (cadr leaf--value) leaf--name)
-                 `(,@(mapcar (lambda (elm) `(major-mode-hydra-define+ ,@elm)) (car leaf--value)) ,@leaf--body))
-   :pretty-hydra (progn
-                   (leaf-register-autoload (cadr leaf--value) leaf--name)
-                   `(,@(mapcar (lambda (elm) `(pretty-hydra-define+ ,@elm)) (car leaf--value)) ,@leaf--body))
-   :transient  `(,@(mapcar (lambda (elm) (cons 'transient-define-prefix elm)) leaf--value) ,@leaf--body)
-   :combo      (progn
-                 (leaf-register-autoload (cadr leaf--value) leaf--name)
-                 `(,@(mapcar (lambda (elm) `(key-combo-define ,@elm)) (car leaf--value)) ,@leaf--body))
-   :combo*     (progn
-                 (leaf-register-autoload (cadr leaf--value) leaf--name)
-                 `(,@(mapcar (lambda (elm) `(key-combo-define ,@elm)) (car leaf--value)) ,@leaf--body))
-   :smartrep   (progn
-                 (leaf-register-autoload (cadr leaf--value) leaf--name)
-                 `(,@(mapcar (lambda (elm) `(smartrep-define-key ,@elm)) (car leaf--value)) ,@leaf--body))
-   :smartrep*  (progn
-                 (leaf-register-autoload (cadr leaf--value) leaf--name)
-                 `(,@(mapcar (lambda (elm) `(smartrep-define-key ,@elm)) (car leaf--value)) ,@leaf--body))
-   :chord      (progn
-                 (leaf-register-autoload (cadr leaf--value) leaf--name)
-                 (if (car leaf--value)
-                     `((leaf-key-chords ,(car leaf--value)) ,@leaf--body)
-                   leaf--body))
-   :chord*     (progn
-                 (leaf-register-autoload (cadr leaf--value) leaf--name)
-                 (if (car leaf--value)
-                     `((leaf-key-chords* ,(car leaf--value)) ,@leaf--body)
-                   leaf--body))
-   :mode-hook  `(,@(mapcar (lambda (elm) `(leaf-keywords-handler-mode-hook ,leaf--name ,@elm))
-                         (leaf-keywords--combine-mode-hooks leaf--value))
-                 ,@leaf--body))
+  (leaf-keywords--default-keywords 'before-require)
   "Additional `leaf-keywords' before wait loading.
 :after ... <this place> :require"
   :set #'leaf-keywords-set-keywords
@@ -175,18 +188,15 @@
   :group 'leaf-keywords)
 
 (defcustom leaf-keywords-after-require
-  (leaf-list
-   :delight    `(,@(mapcar (lambda (elm) `(delight ,@elm)) leaf--value) ,@leaf--body)
-   :diminish   `((with-eval-after-load ',leaf--name ,@(mapcar (lambda (elm) `(diminish ',(car elm) ,(cdr elm))) leaf--value)) ,@leaf--body)
-   :blackout   `((with-eval-after-load ',leaf--name ,@(mapcar (lambda (elm) `(blackout ',(car elm) ,(cdr elm))) leaf--value)) ,@leaf--body)
-   :grugru     `((grugru-define-multiple ,@leaf--value) ,@leaf--body))
+  (leaf-keywords--default-keywords 'after-require)
   "Additional `leaf-keywords' after require.
 :require <this place> :config"
   :set #'leaf-keywords-set-keywords
   :type 'sexp
   :group 'leaf-keywords)
 
-(defcustom leaf-keywords-after-config nil
+(defcustom leaf-keywords-after-config
+  (leaf-keywords--default-keywords 'after-config)
   "Additional `leaf-keywords' after config.
 :config <this place> :setq"
   :set #'leaf-keywords-set-keywords
@@ -194,229 +204,314 @@
   :group 'leaf-keywords)
 
 (defcustom leaf-keywords-normalize
-  '(((memq leaf--key '(:chord :chord*))
-     (leaf-keywords--expand-chords leaf--value leaf--name))
-
-    ((memq leaf--key '(:feather :diminish :blackout :ensure-system-package))
-     ;; Accept: (sym . val), ((sym sym ...) . val), (sym sym ... . val)
-     ;; Return: list of pair (sym . val)
-     ;; Note  : atom ('t, 'nil, symbol) is just ignored
-     ;;         remove duplicate configure
-     (mapcar (lambda (elm)
-               (cond
-                ((leaf-pairp elm)
-                 (if (eq t (car elm)) `(,leaf--name . ,(cdr elm)) elm))
-                ((memq leaf--key '(:feather :ensure-system-package))
-                 (if (equal '(t) elm) `(,leaf--name . nil) `(,@elm . nil)))
-                ((memq leaf--key '(:diminish :blackout))
-                 (let ((elm* (car elm)))
-                   (cond
-                    ((equal t elm*) `(,(leaf-mode-sym leaf--name) . nil))
-                    ((symbolp elm*) `(,(leaf-mode-sym elm*) . nil))
-                    ((stringp elm*) `(,(leaf-mode-sym leaf--name) . ,elm*)))))
-                (t
-                 elm)))
-             (mapcan
-              (lambda (elm) (leaf-normalize-list-in-list elm 'dotlistp))
-              leaf--value)))
-
-    ((memq leaf--key '(:hydra))
-     (let ((fn (lambda (elm)
-                 (mapcar (lambda (el) (cadr el))
-                         (if (stringp (nth 2 elm)) (nthcdr 3 elm) (nthcdr 2 elm)))))
-           (val) (fns))
-       (setq val (mapcan
-                  (lambda (elm)
-                    (cond
-                     ((and (listp elm) (listp (car elm)))
-                      (progn (mapc (lambda (el) (setq fns (append fns (funcall fn el)))) elm) elm))
-                     ((listp elm)
-                      (progn (setq fns (append fns (funcall fn elm))) `(,elm)))))
-                  leaf--value))
-       `(,val ,fns)))
-
-    ((memq leaf--key '(:mode-hydra :pretty-hydra))
-     (let ((fn (lambda (elm)
-                 (mapcan (lambda (el) (mapcar (lambda (e) (when (listp e) (cadr e))) (when (listp el) el))) elm)))
-           val fns)
-       (setq val (mapcan
-                  (lambda (elm)
-                    (cond
-                     ((stringp (car-safe elm)) (setq fns (append fns (funcall fn elm))) `((,leaf--name nil ,elm)))
-                     ((listp (car-safe elm)) (setq fns (append fns (funcall fn (cadr elm)))) `((,leaf--name ,@elm)))
-                     ((symbolp (car-safe elm)) (setq fns (append fns (funcall fn (cl-caddr elm)))) `((,@elm)))))
-                  leaf--value))
-       `(,val ,fns)))
-
-    ((memq leaf--key '(:transient))
-     (mapcan (lambda (elm)
-               (when (consp elm)
-                 (if (listp (car elm)) (copy-sequence elm) (list elm))))
-             leaf--value))
-
-    ((memq leaf--key '(:combo :combo*))
-     (let ((map (if (eq :combo leaf--key) 'global-map 'leaf-key-override-global-map))
-           (val) (fns))
-       (setq val (mapcan
-                  (lambda (elm)
-                    (cond
-                     ((and (listp elm)
-                           (listp (car elm))
-                           (listp (caar elm)))
-                      (mapcan
-                       (lambda (el)
-                         (let* ((emap  (and (symbolp (car el)) (car el)))   ; el's map
-                                (binds (if emap (cdr el) el)))
-                           (mapcar
-                            (lambda (el)
-                              (setq fns (append fns (if (listp (cdr el)) (cdr el) `(,(cdr el)))))
-                              `(,(or emap map) ,(car el) ,(if (stringp (cdr el)) (cdr el) `',(cdr el))))
-                            binds)))
-                       elm))
-                     ((listp elm)
-                      (let* ((emap  (and (symbolp (car elm)) (car elm)))    ; elm's map
-                             (binds (if emap (cdr elm) elm)))
-                        (mapcar
-                         (lambda (el)
-                           (setq fns (append fns (if (listp (cdr el)) (cdr el) `(,(cdr el)))))
-                           `(,(or emap map) ,(car el) ,(if (stringp (cdr el)) (cdr el) `',(cdr el))))
-                         binds)))))
-                  leaf--value))
-       `(,val ,(delq nil (mapcar (lambda (elm) (when (symbolp elm) elm)) fns)))))
-
-    ((memq leaf--key '(:smartrep :smartrep*))
-     (let ((map (if (eq :smartrep leaf--key) 'global-map 'leaf-key-override-global-map))
-           (val) (fns))
-       (setq val (mapcan
-                  (lambda (elm)
-                    (cond
-                     ((and (listp elm) (listp (car elm)))
-                      (mapcar
-                       (lambda (el)
-                         (let ((a (nth 0 el))
-                               (b (nth 1 el))
-                               (c (nth 2 el)))
-                           (and (listp b) (eq 'quote (car b)) (setq b (eval b)))
-                           (and (listp c) (eq 'quote (car c)) (setq c (eval c)))
-                           (if (stringp (car el))
-                               (progn (setq fns (append fns (mapcar #'cdr b))) `(,map ,a ',b))
-                             (progn (setq fns (append fns (mapcar #'cdr c))) `(,a ,b ',c)))))
-                       elm))
-                     ((listp elm)
-                      (let ((a (nth 0 elm))
-                            (b (nth 1 elm))
-                            (c (nth 2 elm)))
-                        (and (listp b) (eq 'quote (car b)) (setq b (eval b)))
-                        (and (listp c) (eq 'quote (car c)) (setq c (eval c)))
-                        (if (stringp (car elm))
-                            (progn (setq fns (append fns (mapcar #'cdr b))) `((,map ,a ',b)))
-                          (progn (setq fns (append fns (mapcar #'cdr c))) `((,a ,b ',c))))))))
-                  leaf--value))
-       `(,val ,(delq nil (mapcar
-                          (lambda (elm)
-                            (cond ((symbolp elm) elm)
-                                  ((and (listp elm) (eq 'quote (car elm))) (eval elm))))
-                          fns)))))
-
-    ((memq leaf--key '(:delight))
-     (mapcan
-      (lambda (elm)
-        (cond
-         ((eq t elm) `((',(leaf-mode-sym leaf--name))))
-         ((symbolp elm) `((',(leaf-mode-sym elm))))
-         ((stringp elm) `((',(leaf-mode-sym leaf--name) ,elm)))
-         ((and (listp elm) (listp (car elm))) (mapcar (lambda (el) `(',(car el) ,@(cdr el))) elm))
-         ((listp elm) `((',(car elm) ,@(cdr elm))))))
-      leaf--value))
-
-    ((memq leaf--key '(:el-get))
-     (when (car-safe leaf--value)
-       (mapcar
-        (lambda (elm)
-          (leaf-keywords-normalize-list-in-list (if (eq t elm) leaf--name elm) 'allow-dotlist))
-        leaf--value)))
-
-    ((memq leaf--key '(:straight :elpaca))
-     (when (car-safe leaf--value)
-       (mapcar
-        (lambda (elm)
-          (if (eq t elm) leaf--name elm))
-        leaf--value)))
-
-    ((memq leaf--key '(:grugru))
-     (cl-flet ((rightvaluep
-                (obj)
-                (when obj
-                  (or
-                   (functionp obj)
-                   (and (listp obj) (cl-every #'stringp obj))))))
-       (mapcar
-        (lambda (arg)
-          (if (rightvaluep (cdr arg))
-              (list (leaf-mode-sym leaf--name) arg)
-            arg))
-        (if (or
-             (rightvaluep (cdar leaf--value))
-             (and
-              (not
-               (or (rightvaluep (cdr-safe (caar leaf--value)))
-                   (rightvaluep (cdr-safe (car-safe (cdr-safe (caar leaf--value)))))))
-              (rightvaluep (cdar (cdar leaf--value)))))
-            leaf--value (car leaf--value)))))
-
-    ((memq leaf--key '(:mode-hook))
-     (mapcar
-      (lambda (elm)
-        (let ((fn (lambda (elm)
-                    (if (string-suffix-p "-hook" elm)
-                        elm
-                      (funcall #'concat
-                               (symbol-name leaf--name)
-                               (when (not (string-suffix-p "-mode" elm)) "-mode")
-                               "-hook")))))
-          (if (symbolp (car elm))
-              (let ((symname (symbol-name (car elm))))
-                `(,(intern (funcall fn symname)) ,@(cdr elm)))
-            `(,(intern (funcall fn (symbol-name leaf--name))) ,elm))))
-      (mapcan
-       (lambda (elm)
-         (if (not (symbolp (car elm)))
-             (list elm)
-           (let ((i 0) hooks body)
-             (while (string-suffix-p "-hook" (and (symbolp (nth i elm))
-                                                  (symbol-name (nth i elm))))
-               (cl-incf i))
-             (setq hooks (cl-subseq elm 0 i))
-             (setq body (cl-subseq elm i))
-             (mapcar
-              (lambda (elm) `(,elm ,body))
-              hooks))))
-       (mapcan
-        (lambda (elm)
-          (if (and (car-safe (car elm))
-                   (symbolp (caar elm))
-                   (string-suffix-p "-hook" (symbol-name (caar elm))))
-              elm
-            (list elm)))
-        (let ((store leaf--value) ret hooks)
-          (while store
-            (let ((elm (pop store)))
-              (if (not (string-suffix-p "-hook" (or (and (car-safe elm)
-                                                         (symbolp (car elm))
-                                                         (symbol-name (car elm)))
-                                                    (and (car-safe (car elm))
-                                                         (symbolp (caar elm))
-                                                         (symbol-name (caar elm))))))
-                  (push elm hooks)
-                (setq ret `(,(reverse hooks) ,@ret))
-                (push elm ret)
-                (setq hooks nil))))
-          (setq ret `(,(reverse hooks) ,@ret))
-          (delq nil (nreverse ret))))))))
+  (leaf-keywords--default-normalize)
   "Additional `leaf-normalize'."
   :set #'leaf-keywords-set-normalize
   :type 'sexp
   :group 'leaf-keywords)
+
+;;; Normalization
+
+(defun leaf-keywords--normalize-chord (_key name value)
+  "Collect chord bindings and commands for NAME from VALUE."
+  (leaf-keywords--expand-chords value name))
+
+(defun leaf-keywords--normalize-general (_key _name value)
+  "Keep each nonempty argument list in VALUE intact."
+  (cl-remove-if-not #'consp value))
+
+(defun leaf-keywords--normalize-pairs (key name value)
+  "Normalize VALUE into pairs for KEY, using NAME as the default."
+  (mapcar (lambda (elm)
+            (cond
+             ((leaf-pairp elm)
+              (if (eq t (car elm)) `(,name . ,(cdr elm)) elm))
+             ((memq key '(:feather :ensure-system-package))
+              (if (equal '(t) elm) `(,name . nil) `(,@elm . nil)))
+             ((memq key '(:diminish :blackout))
+              (let ((elm* (car elm)))
+                (cond
+                 ((equal t elm*) `(,(leaf-mode-sym name) . nil))
+                 ((symbolp elm*) `(,(leaf-mode-sym elm*) . nil))
+                 ((stringp elm*) `(,(leaf-mode-sym name) . ,elm*)))))
+             (t
+              elm)))
+          (cl-mapcan
+           (lambda (elm) (leaf-normalize-list-in-list elm 'dotlistp))
+           value)))
+
+(defun leaf-keywords--normalize-hydra (_key _name value)
+  "Collect Hydra definitions and their commands from VALUE."
+  (let ((definitions (leaf-keywords--grouped-definitions value))
+        commands)
+    (dolist (definition definitions)
+      (let ((heads (nthcdr (if (stringp (nth 2 definition)) 3 2) definition)))
+        (dolist (head heads) (push (cadr head) commands))))
+    (list definitions (nreverse commands))))
+
+(defun leaf-keywords--normalize-pretty-hydra (_key name value)
+  "Collect grouped Hydra definitions for NAME and commands from VALUE."
+  (let (definitions commands)
+    (dolist (entry value)
+      (let ((definition (cond
+                         ((stringp (car-safe entry)) (list name nil entry))
+                         ((listp (car-safe entry)) (cons name entry))
+                         ((symbolp (car-safe entry)) entry))))
+        (when definition
+          (push definition definitions)
+          (dolist (group (nth 2 definition))
+            (when (listp group)
+              (dolist (head group)
+                (push (when (listp head) (cadr head)) commands)))))))
+    (list (nreverse definitions) (nreverse commands))))
+
+(defun leaf-keywords--normalize-transient (_key _name value)
+  "Flatten one level of grouped transient definitions in VALUE."
+  (leaf-keywords--grouped-definitions value))
+
+(defun leaf-keywords--grouped-definitions (value)
+  "Flatten one level of grouped definitions in VALUE."
+  (cl-mapcan (lambda (elm)
+               (when (consp elm)
+                 (if (listp (car elm)) (copy-sequence elm) (list elm))))
+             value))
+
+(defun leaf-keywords--normalize-combo (key _name value)
+  "Collect bindings and commands from VALUE for the combo variant KEY."
+  (let ((map (if (eq key :combo) 'global-map 'leaf-key-override-global-map))
+        bindings commands)
+    (dolist (entry value)
+      (when (listp entry)
+        (dolist (group (if (and (listp (car entry)) (listp (caar entry)))
+                           entry (list entry)))
+          (let ((local-map (and (symbolp (car group)) (car group))))
+            (dolist (binding (if local-map (cdr group) group))
+              (let ((def (cdr binding)))
+                (dolist (command (if (listp def) def (list def)))
+                  (when (and command (symbolp command)) (push command commands)))
+                (push (list (or local-map map) (car binding)
+                            (if (stringp def) def `',def))
+                      bindings)))))))
+    (list (nreverse bindings) (nreverse commands))))
+
+(defun leaf-keywords--unquote (form)
+  "Remove one literal quote from FORM."
+  (if (eq (car-safe form) 'quote) (cadr form) form))
+
+(defun leaf-keywords--normalize-smartrep (key _name value)
+  "Collect bindings and commands from VALUE for the smartrep variant KEY."
+  (let ((map (if (eq key :smartrep) 'global-map 'leaf-key-override-global-map))
+        bindings commands)
+    (dolist (entry value)
+      (when (listp entry)
+        (dolist (group (if (listp (car entry)) entry (list entry)))
+          (let* ((global (stringp (car group)))
+                 (prefix (if global (car group) (leaf-keywords--unquote (cadr group))))
+                 (keys (leaf-keywords--unquote (if global (cadr group) (nth 2 group)))))
+            (dolist (binding keys)
+              (let ((command (cdr binding)))
+                (when (or (symbolp command) (eq (car-safe command) 'quote))
+                  (push (leaf-keywords--unquote command) commands))))
+            (push (list (if global map (car group)) prefix `',keys) bindings)))))
+    (list (nreverse bindings) (delq nil (nreverse commands)))))
+
+(defun leaf-keywords--normalize-delight (_key name value)
+  "Construct delight arguments from VALUE for NAME."
+  (cl-mapcan
+   (lambda (elm)
+     (cond
+      ((eq t elm) `((',(leaf-mode-sym name))))
+      ((symbolp elm) `((',(leaf-mode-sym elm))))
+      ((stringp elm) `((',(leaf-mode-sym name) ,elm)))
+      ((and (listp elm) (listp (car elm))) (mapcar (lambda (el) `(',(car el) ,@(cdr el))) elm))
+      ((listp elm) `((',(car elm) ,@(cdr elm))))))
+   value))
+
+(defun leaf-keywords--normalize-el-get (_key name value)
+  "Construct el-get bundles from VALUE for NAME."
+  (when (car-safe value)
+    (mapcar
+     (lambda (elm)
+       (leaf-keywords-normalize-list-in-list (if (eq t elm) name elm) 'allow-dotlist))
+     value)))
+
+(defun leaf-keywords--normalize-recipes (_key name value)
+  "Replace t in VALUE with the default package NAME."
+  (when (car-safe value)
+    (mapcar
+     (lambda (elm)
+       (if (eq t elm) name elm))
+     value)))
+
+(defun leaf-keywords--normalize-grugru (_key name value)
+  "Supply the default mode for NAME in grugru definitions in VALUE."
+  (cl-flet ((rightvaluep
+             (obj)
+             (when obj
+               (or
+                (functionp obj)
+                (and (listp obj) (cl-every #'stringp obj))))))
+    (mapcar
+     (lambda (arg)
+       (if (rightvaluep (cdr arg))
+           (list (leaf-mode-sym name) arg)
+         arg))
+     (if (or
+          (rightvaluep (cdar value))
+          (and
+           (not
+            (or (rightvaluep (cdr-safe (caar value)))
+                (rightvaluep (cdr-safe (car-safe (cdr-safe (caar value)))))))
+           (rightvaluep (cdar (cdar value)))))
+         value (car value)))))
+
+(defun leaf-keywords--hook-symbol-p (object)
+  "Return non-nil if OBJECT is a symbol ending in -hook."
+  (and (symbolp object) (string-suffix-p "-hook" (symbol-name object))))
+
+(defun leaf-keywords--mode-hook-groups (value)
+  "Group consecutive implicit hook forms in VALUE and unwrap named groups."
+  (let (groups pending)
+    (dolist (entry value)
+      (let ((named (leaf-keywords--hook-symbol-p (car-safe entry)))
+            (nested (leaf-keywords--hook-symbol-p (car-safe (car-safe entry)))))
+        (if (or named nested)
+            (progn
+              (when pending
+                (push (nreverse pending) groups)
+                (setq pending nil))
+              (if nested
+                  (dolist (group entry) (push group groups))
+                (push entry groups)))
+          (push entry pending))))
+    (when pending (push (nreverse pending) groups))
+    (nreverse groups)))
+
+(defun leaf-keywords--normalize-mode-hook (_key name value)
+  "Collect hook names and bodies from VALUE for NAME."
+  (let* ((mode (symbol-name name))
+         (default (cond
+                   ((string-suffix-p "-hook" mode) name)
+                   ((string-suffix-p "-mode" mode) (intern (concat mode "-hook")))
+                   (t (intern (concat mode "-mode-hook")))))
+         entries)
+    (dolist (group (leaf-keywords--mode-hook-groups value))
+      (if (symbolp (car group))
+          (let (hooks)
+            (while (leaf-keywords--hook-symbol-p (car group))
+              (push (pop group) hooks))
+            (dolist (hook (nreverse hooks))
+              (push (list hook group) entries)))
+        (push (list default group) entries)))
+    (nreverse entries)))
+
+;;; Expansion
+
+(defun leaf-keywords--expand-comment (_key _name _value body)
+  "Ignore comments and return BODY."
+  body)
+
+(defun leaf-keywords--expand-feather (_key name value body)
+  "Install packages in VALUE for NAME and run BODY after installation."
+  `(,@(mapcar (lambda (elm) `(leaf-handler-package ,name ,(car elm) ,(cdr elm))) value)
+    (feather-add-after-installed-hook-sexp ,(caar (last value)) ,@body)))
+
+(defun leaf-keywords--expand-straight (_key _name value body)
+  "Install recipes in VALUE using straight before BODY."
+  (append (mapcar (lambda (elm) `(straight-use-package ',elm)) value) body))
+
+(defun leaf-keywords--expand-elpaca (_key _name value body)
+  "Queue recipes in VALUE with BODY in the last Elpaca order."
+  (if value
+      `(,@(mapcar (lambda (elm) `(elpaca ,elm)) (butlast value))
+        (elpaca ,@(last value) ,@body))
+    body))
+
+(defun leaf-keywords--expand-el-get (_key _name value body)
+  "Expand bundles in VALUE before BODY."
+  (append (mapcar (lambda (elm) (cons 'el-get-bundle elm)) value) body))
+
+(defun leaf-keywords--expand-system-package (_key _name value body)
+  "Install missing system packages from VALUE before BODY."
+  (append
+   (mapcar
+    (lambda (elm)
+      (let ((target (car elm)) (installer (cdr elm)))
+        (cond
+         ((null installer)
+          `(unless (executable-find ,(symbol-name target))
+             (system-packages-install ,(symbol-name target))))
+         ((or (symbolp installer) (stringp installer))
+          `(unless ,(if (stringp target) `(file-exists-p ,target)
+                       `(executable-find ,(symbol-name target)))
+             ,(if (symbolp installer)
+                  `(system-packages-install ,(symbol-name installer))
+                `(async-shell-command ,installer)))))))
+    value)
+   body))
+
+(defun leaf-keywords--expand-bindings (operator name value body)
+  "Register commands for NAME and apply OPERATOR to bindings in VALUE before BODY."
+  (leaf-register-autoload (cadr value) name)
+  (append (mapcar (lambda (elm) (cons operator elm)) (car value)) body))
+
+(defun leaf-keywords--expand-hydra (_key name value body)
+  "Expand hydra definitions for NAME from VALUE before BODY."
+  (leaf-keywords--expand-bindings 'defhydra name value body))
+
+(defun leaf-keywords--expand-mode-hydra (_key name value body)
+  "Expand mode-hydra definitions for NAME from VALUE before BODY."
+  (leaf-keywords--expand-bindings 'major-mode-hydra-define+ name value body))
+
+(defun leaf-keywords--expand-pretty-hydra (_key name value body)
+  "Expand pretty-hydra definitions for NAME from VALUE before BODY."
+  (leaf-keywords--expand-bindings 'pretty-hydra-define+ name value body))
+
+(defun leaf-keywords--expand-combo (_key name value body)
+  "Expand combo definitions for NAME from VALUE before BODY."
+  (leaf-keywords--expand-bindings 'key-combo-define name value body))
+
+(defun leaf-keywords--expand-smartrep (_key name value body)
+  "Expand smartrep definitions for NAME from VALUE before BODY."
+  (leaf-keywords--expand-bindings 'smartrep-define-key name value body))
+
+(defun leaf-keywords--expand-transient (_key _name value body)
+  "Expand transient definitions in VALUE before BODY."
+  (append (mapcar (lambda (elm) (cons 'transient-define-prefix elm)) value) body))
+
+(defun leaf-keywords--expand-chord (key name value body)
+  "Expand chord variant KEY for NAME from VALUE before BODY."
+  (leaf-register-autoload (cadr value) name)
+  (if (car value)
+      (cons (list (if (eq key :chord) 'leaf-key-chords 'leaf-key-chords*)
+                  (car value))
+            body)
+    body))
+
+(defun leaf-keywords--expand-general (_key _name value body)
+  "Pass each argument list in VALUE to `general-def' before BODY."
+  (append (mapcar (lambda (elm) (cons 'general-def elm)) value) body))
+
+(defun leaf-keywords--expand-mode-hook (_key name value body)
+  "Expand hook definitions for NAME from VALUE before BODY."
+  (append (mapcar (lambda (elm) `(leaf-keywords-handler-mode-hook ,name ,@elm))
+                  (leaf-keywords--combine-mode-hooks value))
+          body))
+
+(defun leaf-keywords--expand-delight (_key _name value body)
+  "Expand delight definitions in VALUE before BODY."
+  (append (mapcar (lambda (elm) (cons 'delight elm)) value) body))
+
+(defun leaf-keywords--expand-mode-line (key name value body)
+  "Arrange for KEY to change the mode line for NAME using VALUE before BODY."
+  (let ((operator (if (eq key :diminish) 'diminish 'blackout)))
+    (cons (cl-list* 'with-eval-after-load `',name
+                    (mapcar (lambda (elm) `(,operator ',(car elm) ,(cdr elm))) value))
+          body)))
+
+(defun leaf-keywords--expand-grugru (_key _name value body)
+  "Expand grugru definitions in VALUE before BODY."
+  `((grugru-define-multiple ,@value) ,@body))
 
 
 ;;;; Utility functions
