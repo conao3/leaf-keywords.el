@@ -143,7 +143,9 @@ Example
     (:equal
      (mapcar (lambda (command) (and (fboundp command) t))
              '(transient-define-prefix el-get-bundle blackout))
-     '(t t t))
+     (list (and (locate-library "transient") t)
+           (and (locate-library "el-get-bundle") t)
+           t))
     (:equal
      (when (locate-library "transient")
        (eval '(leaf leaf-keywords-test
@@ -162,6 +164,64 @@ Example
          (leaf-keywords-init))
        (nreverse loaded))
      '(cl key-combo))))
+
+(defun leaf-keywords-tests--with-macro-library (library macro body)
+  "Load leaf-keywords without LIBRARY, then call BODY.
+BODY receives a function that installs a LIBRARY defining MACRO."
+  (let* ((package (locate-library "leaf-keywords"))
+         (dir (make-temp-file "leaf-keywords-" t))
+         (load-path (list dir))
+         (file (expand-file-name (concat library ".el") dir))
+         (definition (and (fboundp macro) (symbol-function macro))))
+    (unwind-protect
+        (progn
+          (fmakunbound macro)
+          (load package nil t)
+          (funcall body
+                   (lambda ()
+                     (with-temp-file file
+                       (prin1 `(defmacro ,macro (&rest args) (list 'quote args))
+                              (current-buffer))))))
+      (if definition (fset macro definition) (fmakunbound macro))
+      (delete-directory dir t))))
+
+(cort-deftest leaf/keyword-macro-availability
+  '((:equal
+     (mapcar
+      (lambda (elm)
+        (leaf-keywords-tests--with-macro-library (nth 1 elm) (nth 2 elm)
+          (lambda (_install)
+            (equal (macroexpand-all `(leaf foo :when nil ,(car elm) (bar baz)))
+                   (macroexpand-all `(prog1 'foo (when nil (,(nth 2 elm) bar baz))))))))
+      '((:el-get "el-get-bundle" el-get-bundle)
+        (:transient "transient" transient-define-prefix)
+        (:general "general" general-def)))
+     '(t t t))
+    (:equal
+     (mapcar
+      (lambda (elm)
+        (leaf-keywords-tests--with-macro-library (nth 1 elm) (nth 2 elm)
+          (lambda (install)
+            (funcall install)
+            (equal (macroexpand-all `(leaf foo ,(car elm) (bar baz)))
+                   '(prog1 'foo '(bar baz))))))
+      '((:el-get "el-get-bundle" el-get-bundle)
+        (:transient "transient" transient-define-prefix)
+        (:general "general" general-def)))
+     '(t t t))))
+
+(cort-deftest leaf/chord-standalone-expansion
+  '((:equal
+     (let ((form (macroexpand-all '(leaf-key-chord "jk" 'undo)))
+           symbols)
+       (cl-labels ((walk (elm)
+                         (cond ((consp elm) (walk (car elm)) (walk (cdr elm)))
+                               ((symbolp elm) (push elm symbols)))))
+         (walk form))
+       (cl-remove-if-not
+        (lambda (elm) (string-prefix-p "leaf-keywords-" (symbol-name elm)))
+        symbols))
+     nil)))
 
 (cort-deftest leaf/keyword-customization
   '((:equal
@@ -934,7 +994,9 @@ Example
   ((leaf-expand-general nil)))
 
 (cort-deftest leaf/general-autoload
-  '((:equal (symbol-function 'general-def) '(autoload "general" nil nil macro))
+  '((:equal
+     (and (fboundp 'general-def) (symbol-function 'general-def))
+     (and (locate-library "general") '(autoload "general" nil nil macro)))
     (:equal (memq 'general leaf-keywords-packages-list) nil)))
 
 (cort-deftest-with-macroexpand leaf/chord
@@ -1927,30 +1989,45 @@ hook: `cc-mode-hook'"
 
 (cort-deftest-with-macroexpand leaf/leaf-key-chord
   '(((leaf-key-chord "jj" 'undo 'c-mode-map)
-     (leaf-keywords--track-chord 106 106
-       (leaf-key [key-chord 106 106] 'undo 'c-mode-map)))
+     (let ((binding (leaf-key [key-chord 106 106] 'undo 'c-mode-map)))
+       (when binding
+         (when (fboundp 'key-chord-register-keys)
+           (key-chord-register-keys 106 106)))
+       binding))
 
     ((leaf-key-chord "jk" 'undo 'c-mode-map)
-     (leaf-keywords--track-chord 106 107
-       (progn
-         (leaf-key [key-chord 106 107] 'undo 'c-mode-map)
-         (leaf-key [key-chord 107 106] 'undo 'c-mode-map))))
+     (let ((binding (progn
+                      (leaf-key [key-chord 106 107] 'undo 'c-mode-map)
+                      (leaf-key [key-chord 107 106] 'undo 'c-mode-map))))
+       (when binding
+         (when (fboundp 'key-chord-register-keys)
+           (key-chord-register-keys 106 107)))
+       binding))
 
     ((leaf-key-chord "jj" 'undo)
-     (leaf-keywords--track-chord 106 106
-       (leaf-key [key-chord 106 106] 'undo nil)))
+     (let ((binding (leaf-key [key-chord 106 106] 'undo nil)))
+       (when binding
+         (when (fboundp 'key-chord-register-keys)
+           (key-chord-register-keys 106 106)))
+       binding))
 
     ((leaf-key-chord "jk" 'undo)
-     (leaf-keywords--track-chord 106 107
-       (progn
-         (leaf-key [key-chord 106 107] 'undo nil)
-         (leaf-key [key-chord 107 106] 'undo nil))))
+     (let ((binding (progn
+                      (leaf-key [key-chord 106 107] 'undo nil)
+                      (leaf-key [key-chord 107 106] 'undo nil))))
+       (when binding
+         (when (fboundp 'key-chord-register-keys)
+           (key-chord-register-keys 106 107)))
+       binding))
 
     ((leaf-key-chord [106 107] 'undo)
-     (leaf-keywords--track-chord 106 107
-       (progn
-         (leaf-key [key-chord 106 107] 'undo nil)
-         (leaf-key [key-chord 107 106] 'undo nil))))))
+     (let ((binding (progn
+                      (leaf-key [key-chord 106 107] 'undo nil)
+                      (leaf-key [key-chord 107 106] 'undo nil))))
+       (when binding
+         (when (fboundp 'key-chord-register-keys)
+           (key-chord-register-keys 106 107)))
+       binding))))
 
 (cort-deftest leaf/chord-validation
   '((:equal

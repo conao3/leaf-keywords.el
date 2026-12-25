@@ -111,10 +111,18 @@ gives (FILE FUNCTION TYPE) for `autoload'.  The :package option
 gives (ORDER FEATURE) to preserve package load order independently
 of expansion order.")
 
+(defun leaf-keywords--register-autoload (entry)
+  "Register the :autoload option of the keyword definition ENTRY.
+A macro is registered only when its library is available, because
+expanding a call to an autoloaded macro loads the library."
+  (let ((args (plist-get (nthcdr 3 entry) :autoload)))
+    (when (and args
+               (not (fboundp (cadr args)))
+               (or (null (nth 2 args)) (locate-library (car args))))
+      (autoload (cadr args) (car args) nil nil (nth 2 args)))))
+
 (dolist (slot leaf-keywords--specs)
-  (dolist (entry (cdr slot))
-    (let ((args (plist-get (nthcdr 3 entry) :autoload)))
-      (when args (autoload (cadr args) (car args) nil nil (nth 2 args))))))
+  (mapc #'leaf-keywords--register-autoload (cdr slot)))
 
 (defun leaf-keywords--default-packages ()
   "Return dependent packages in load order."
@@ -427,9 +435,16 @@ of expansion order.")
         (elpaca ,@(last value) ,@body))
     body))
 
-(defun leaf-keywords--expand-el-get (_key _name value body)
-  "Expand bundles in VALUE before BODY."
-  (append (mapcar (lambda (elm) (cons 'el-get-bundle elm)) value) body))
+(defun leaf-keywords--expand-macro-calls (key macro value body)
+  "Call MACRO for KEY with each argument list in VALUE before BODY."
+  (dolist (slot leaf-keywords--specs)
+    (let ((entry (assq key (cdr slot))))
+      (when entry (leaf-keywords--register-autoload entry))))
+  (append (mapcar (lambda (elm) (cons macro elm)) value) body))
+
+(defun leaf-keywords--expand-el-get (key _name value body)
+  "Expand bundles for KEY in VALUE before BODY."
+  (leaf-keywords--expand-macro-calls key 'el-get-bundle value body))
 
 (defun leaf-keywords--expand-system-package (_key _name value body)
   "Install missing system packages from VALUE before BODY."
@@ -475,9 +490,9 @@ of expansion order.")
   "Expand smartrep definitions for NAME from VALUE before BODY."
   (leaf-keywords--expand-bindings 'smartrep-define-key name value body))
 
-(defun leaf-keywords--expand-transient (_key _name value body)
-  "Expand transient definitions in VALUE before BODY."
-  (append (mapcar (lambda (elm) (cons 'transient-define-prefix elm)) value) body))
+(defun leaf-keywords--expand-transient (key _name value body)
+  "Expand transient definitions for KEY in VALUE before BODY."
+  (leaf-keywords--expand-macro-calls key 'transient-define-prefix value body))
 
 (defun leaf-keywords--expand-chord (key name value body)
   "Expand chord variant KEY for NAME from VALUE before BODY."
@@ -488,9 +503,9 @@ of expansion order.")
             body)
     body))
 
-(defun leaf-keywords--expand-general (_key _name value body)
-  "Pass each argument list in VALUE to `general-def' before BODY."
-  (append (mapcar (lambda (elm) (cons 'general-def elm)) value) body))
+(defun leaf-keywords--expand-general (key _name value body)
+  "Pass each argument list for KEY in VALUE to `general-def' before BODY."
+  (leaf-keywords--expand-macro-calls key 'general-def value body))
 
 (defun leaf-keywords--expand-mode-hook (_key name value body)
   "Expand hook definitions for NAME from VALUE before BODY."
@@ -590,8 +605,6 @@ Example:
 
 ;;;; Support functions
 
-(declare-function key-chord-register-keys "key-chord" (key1 key2))
-
 (defun leaf-keywords--check-chord (chord)
   "Signal an error unless CHORD contains exactly two byte values."
   (unless (and (or (stringp chord) (vectorp chord))
@@ -599,11 +612,15 @@ Example:
                (cl-every (lambda (key) (and (integerp key) (<= 0 key 255))) chord))
     (error "A key chord must contain exactly two byte values: %S" chord)))
 
-(defun leaf-keywords--track-chord (key1 key2 binding)
-  "Register KEY1 and KEY2 for a non-nil BINDING and return BINDING."
-  (when (and binding (fboundp 'key-chord-register-keys))
-    (key-chord-register-keys key1 key2))
-  binding)
+(defun leaf-keywords--track-chord-form (key1 key2 form)
+  "Return code that registers KEY1 and KEY2 when FORM binds a command.
+The code returns the value of FORM and does not need this package at
+run time."
+  `(let ((binding ,form))
+     (when binding
+       (when (fboundp 'key-chord-register-keys)
+         (key-chord-register-keys ,key1 ,key2)))
+     binding))
 
 ;;;###autoload
 (defmacro leaf-key-chord (chord command &optional keymap)
@@ -618,13 +635,13 @@ For example:
   (leaf-keywords--check-chord chord)
   (let ((key1 (aref chord 0))
         (key2 (aref chord 1)))
-    `(leaf-keywords--track-chord
-      ,key1 ,key2
-      ,(if (eq key1 key2)
-           `(leaf-key [key-chord ,key1 ,key2] ,command ,keymap)
-         `(progn
-            (leaf-key [key-chord ,key1 ,key2] ,command ,keymap)
-            (leaf-key [key-chord ,key2 ,key1] ,command ,keymap))))))
+    (leaf-keywords--track-chord-form
+     key1 key2
+     (if (eq key1 key2)
+         `(leaf-key [key-chord ,key1 ,key2] ,command ,keymap)
+       `(progn
+          (leaf-key [key-chord ,key1 ,key2] ,command ,keymap)
+          (leaf-key [key-chord ,key2 ,key1] ,command ,keymap))))))
 
 (defmacro leaf-key-chord* (key command)
   "Similar to `leaf-key-chord', but overrides any mode-specific bindings.
