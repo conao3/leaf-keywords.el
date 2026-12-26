@@ -1,0 +1,47 @@
+feature leaf-keywords
+defgroup leaf-keywords
+defvar leaf-keywords-init-frg
+defun leaf-keywords-set-keywords (sym val)
+defun leaf-keywords-set-normalize (sym val)
+defvar leaf-keywords-packages-list
+defcustom leaf-keywords-before-protection
+defcustom leaf-keywords-documentation-keywords
+defcustom leaf-keywords-before-conditions
+defcustom leaf-keywords-after-conditions
+defcustom leaf-keywords-before-require
+defcustom leaf-keywords-after-require
+defcustom leaf-keywords-after-config
+defcustom leaf-keywords-normalize
+defun leaf-insert-list-after (lst aelm targetlst)
+defun leaf-insert-list-before (lst belm targetlst)
+defun leaf-keywords-normalize-list-in-list (lst &optional dotlistp distribute)
+defmacro leaf-key-chord (chord command &optional keymap)
+defmacro leaf-key-chord* (key command)
+defmacro leaf-key-chords (bind &optional dryrun-name)
+defmacro leaf-key-chords* (bind)
+defmacro leaf-keywords-handler-mode-hook (name hook &rest body)
+defvar leaf-keywords-raw-keywords
+defvar leaf-keywords-raw-normalize
+defun leaf-keywords-init (&optional renew)
+keyword :comment  defcustom leaf-expand-comment
+keyword :feather  defcustom leaf-expand-feather
+keyword :straight  defcustom leaf-expand-straight
+keyword :elpaca  defcustom leaf-expand-elpaca
+keyword :el-get  defcustom leaf-expand-el-get
+keyword :ensure-system-package  defcustom leaf-expand-ensure-system-package
+keyword :hydra  defcustom leaf-expand-hydra
+keyword :mode-hydra  defcustom leaf-expand-mode-hydra
+keyword :pretty-hydra  defcustom leaf-expand-pretty-hydra
+keyword :transient  defcustom leaf-expand-transient
+keyword :combo  defcustom leaf-expand-combo
+keyword :combo*  defcustom leaf-expand-combo*
+keyword :smartrep  defcustom leaf-expand-smartrep
+keyword :smartrep*  defcustom leaf-expand-smartrep*
+keyword :chord  defcustom leaf-expand-chord
+keyword :chord*  defcustom leaf-expand-chord*
+keyword :general  defcustom leaf-expand-general
+keyword :mode-hook  defcustom leaf-expand-mode-hook
+keyword :delight  defcustom leaf-expand-delight
+keyword :diminish  defcustom leaf-expand-diminish
+keyword :blackout  defcustom leaf-expand-blackout
+keyword :grugru  defcustom leaf-expand-grugru

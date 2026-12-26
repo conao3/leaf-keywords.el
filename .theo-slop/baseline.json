@@ -1,0 +1,47 @@
+{
+  "base": "6434bab5ea44838acf8da56175c962f1527808a6",
+  "environment": "Codex Cloud Debian 13 amd64, Emacs 30.1, Makefile Leaf pin, no key-chord",
+  "command": "make test",
+  "clock": "perf_counter_ns",
+  "wall_seconds": [
+    4.987314498,
+    0.441726007,
+    0.4336272,
+    0.41241643,
+    0.415000613,
+    0.416687275,
+    0.426240371,
+    0.587095358,
+    0.477210133,
+    0.49530361
+  ],
+  "first_run": "Includes dependency clone and byte compilation",
+  "warm_median_seconds": 0.4336272,
+  "runs": 10,
+  "passed_per_run": 158,
+  "failed": 0,
+  "errored": 0,
+  "observed_flakes": 0,
+  "exit_codes": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "leaf_ref": "1e363fe114310a6af5f3f770be795657307ad3d1",
+  "conditional_pass_without_body": [
+    "leaf/chord-input"
+  ],
+  "integration": {
+    "leaf": "23eaa32a8cba7e77679d5162ae3d40fd1bf7f19f",
+    "key_chord": "cb646e815c61f253ad9fdfbe058049dda4e2b32b",
+    "passed": 158,
+    "exit_code": 0
+  }
+}
