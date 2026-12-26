@@ -404,7 +404,7 @@ expanding a call to an autoloaded macro loads the library."
                    (t (intern (concat mode "-mode-hook")))))
          entries)
     (dolist (group (leaf-keywords--mode-hook-groups value))
-      (if (symbolp (car group))
+      (if (leaf-keywords--hook-symbol-p (car group))
           (let (hooks)
             (while (leaf-keywords--hook-symbol-p (car group))
               (push (pop group) hooks))
@@ -599,8 +599,8 @@ Example:
           (mapcar (lambda (elm) `(,elm . ,dist)) (car lst)))
       (if (or (atom lst) (leaf-dotlistp lst))
           (list lst)
-        (funcall (if (fboundp 'mapcan) #'mapcan #'leaf-mapcaappend)
-                 (lambda (elm) (leaf-keywords-normalize-list-in-list elm t t)) lst))))))
+        (mapcan (lambda (elm) (leaf-keywords-normalize-list-in-list elm t t))
+                lst))))))
 
 
 ;;;; Support functions
@@ -764,12 +764,14 @@ Explicitly named maps retain their meaning from `leaf-key-chords'."
   "Group normalized ENTRIES by hook, preserving the order of each body."
   (let (groups)
     (dolist (entry entries)
-      (let* ((hook (car entry))
-             (body (cadr entry))
-             (previous (assq hook groups)))
-        (if previous
-            (setcdr previous (append (cdr previous) body))
-          (push (cons hook (copy-sequence body)) groups))))
+      (let ((group (assq (car entry) groups)))
+        (unless group
+          (setq group (list (car entry)))
+          (push group groups))
+        (dolist (form (cadr entry))
+          (push form (cdr group)))))
+    (dolist (group groups)
+      (setcdr group (nreverse (cdr group))))
     (nreverse groups)))
 
 (defun leaf-keywords--mode-hook-docstring (name hook)

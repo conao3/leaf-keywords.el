@@ -125,6 +125,9 @@ Default, enable color if run test on CUI.
 ;;  support functions
 ;;
 
+(defvar cort-test--returned nil
+  "Value of the current test form for failure reporting.")
+
 (defun cort-test-test (test)
   "Actually execute TEST.  TEST expect (METHOD EXPECT GIVEN).
 Evaluate GIVEN to check it match EXPECT.
@@ -134,13 +137,12 @@ If match, return t, otherwise return nil."
         (expect (nth 2 test))
         (given  (nth 3 test)))
     (if (eq method :cort-error)
-        (eval
-         `(condition-case err
-              (eval ,given)
-            (,expect t)))
+        (eval `(condition-case nil
+                   (progn ,given nil)
+                 (,expect t)))
       (funcall (intern
                 (substring (symbol-name method) 1))
-               (eval given) (eval expect)))))
+               (setq cort-test--returned (eval given)) (eval expect)))))
 
 (defun cort-test-testpass (test)
   "Output messages for passed TEST."
@@ -179,7 +181,7 @@ ERR is error message."
             (setq mesmethod (format "< Tested with %s >\n" method))
             (setq mesexpect (format "Expected:\n%s\n" (cort-test-pp expect)))
             (when failp
-              (setq mesreturned (format "Returned:\n%s\n" (cort-test-pp (eval given))))))
+              (setq mesreturned (format "Returned:\n%s\n" (cort-test-pp cort-test--returned)))))
           (when method-errorp
             (setq meserror  (format "Unexpected-error: %s\n" (cort-test-pp err)))
             (setq mesexpect (format "Expected-error:   %s\n" (cort-test-pp expect)))))
@@ -233,29 +235,38 @@ error testcase: (:cort-error EXPECTED-ERROR:ROR-TYPE FORM)"
 (defun cort-test-run ()
   "Run all test."
   (let ((testc  (length cort-test-test-cases))
+        (skipc  0)
         (failc  0)
         (errorc 0))
     (princ (format cort-test-header-message testc))
     (princ (format "%s\n" (emacs-version)))
 
     (dolist (test (reverse cort-test-test-cases))
-      (condition-case err
-          (if (cort-test-test test)
-              (cort-test-testpass test)
-            (cort-test-testfail test)
-            (setq failc (1+ failc)))
-        (error
-         (cort-test-testfail test err)
-         (setq errorc (1+ errorc)))))
+      (let ((cort-test--returned nil))
+        (condition-case err
+            (let ((reason (catch 'cort-test-skip
+                            (if (cort-test-test test)
+                                (cort-test-testpass test)
+                              (cort-test-testfail test)
+                              (setq failc (1+ failc)))
+                            nil)))
+              (when reason
+                (princ (format "[SKIPPED] %s (%s)\n" (car test) reason))
+                (setq skipc (1+ skipc))))
+          (error
+           (cort-test-testfail test err)
+           (setq errorc (1+ errorc))))))
 
+    (when (> skipc 0)
+      (princ (format "\n%d skipped" skipc)))
     (princ "\n\n")
     (if (or (< 0 failc) (< 0 errorc))
         (if cort-test-debug
             (princ "Test failed!!\n")
           (error (format cort-test-error-message
-                         testc (- testc failc errorc) failc errorc emacs-version)))
+                         (- testc skipc) (- testc skipc failc errorc) failc errorc emacs-version)))
       (princ (format cort-test-passed-message
-                     testc (- testc failc errorc) failc errorc emacs-version)))))
+                     (- testc skipc) (- testc skipc failc errorc) failc errorc emacs-version)))))
 
 ;; (provide 'cort-test)
 ;;; cort-test.el ends here

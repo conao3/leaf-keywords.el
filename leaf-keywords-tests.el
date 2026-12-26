@@ -38,31 +38,6 @@
 ;;  support legacy Emacs
 ;;
 
-(when (not (fboundp 'autoload-do-load))
-  (defun autoload-do-load (fundef &optional funname macro-only)
-    (if (or (not (consp fundef)) (not (eql 'autoload (car fundef))))
-        fundef
-      (let ((kind (nth 4 fundef)))
-        (if (and (eql macro-only 'macro)
-                 (not (or (eql kind t)
-                          (eql kind 'macro))))
-            fundef)
-        (if purify-flag
-            (error "Attempt to autoload %s while preparing to dump" (symbol-name funnname)))
-        (unwind-protect
-            (let ((ignore-errors (if (or (eql kind t) (eql kind 'macro)) nil macro_only)))
-              (load (cadr fundef) ignore-errors t nil t))
-          ;; FIXME: revert partially performed defuns
-          ())
-        (if (or (not funname) ignore-errors)
-            nil
-          (let ((fun (indirect-function funname, nil)))
-            (if (equal fun fundef)
-                (error "Autoloading file %s failed to define function %s"
-                       (caar load-history)
-                       (symbol-name funname))
-              fun)))))))
-
 (when (not (fboundp 'macroexpand-1))
   (defun macroexpand-1 (form &optional environment)
     "Perform (at most) one step of macroexpansion."
@@ -111,10 +86,6 @@ Example
                    (let ,bindings (macroexpand-1 ',(car elm)))))
                (cadr form))))
 
-(defmacro match-expansion-let (letform form expect)
-  (declare (indent 1))
-  `(:equal (let ,letform (macroexpand-1 ',form)) ,expect))
-
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;;
 ;;  test definition
@@ -147,13 +118,15 @@ Example
            (and (locate-library "el-get-bundle") t)
            t))
     (:equal
-     (when (locate-library "transient")
+     t
+     (progn
+       (unless (locate-library "transient")
+         (throw 'cort-test-skip "transient unavailable"))
        (eval '(leaf leaf-keywords-test
                 :transient (leaf-keywords-test-menu ()
                              ["Actions" ("a" "Ignore" ignore)])))
        (prog1 (commandp 'leaf-keywords-test-menu)
-         (fmakunbound 'leaf-keywords-test-menu)))
-     (and (locate-library "transient") t))
+         (fmakunbound 'leaf-keywords-test-menu))))
     (:equal
      (let ((leaf-keywords-packages-list '(key-combo))
            loaded)
@@ -2045,7 +2018,10 @@ hook: `cc-mode-hook'"
 
 (cort-deftest leaf/chord-input
   '((:equal
-     (when (featurep 'key-chord)
+     '(key-chord ?j ?k)
+     (progn
+       (unless (featurep 'key-chord)
+         (throw 'cort-test-skip "key-chord unavailable"))
        (let ((leaf-keywords-test-map (make-sparse-keymap))
              (leaf-key-bindlist nil)
              (key-chord-keys-in-use (make-vector 256 nil))
@@ -2057,8 +2033,7 @@ hook: `cc-mode-hook'"
            (eval '(leaf example
                     :chord (:leaf-keywords-test-map :package leaf-keywords ("jk" . ignore))))
            (cl-letf (((symbol-function 'read-event) (lambda (&rest _) ?k)))
-             (key-chord-input-method ?j)))))
-     (and (featurep 'key-chord) '(key-chord ?j ?k)))))
+             (key-chord-input-method ?j))))))))
 
 (cort-deftest-with-macroexpand leaf/leaf-key-chord*
   '(((leaf-key-chord* "jj" 'undo)
@@ -2173,6 +2148,16 @@ hook: `cc-mode-hook'"
                   :chord (:leaf-keywords-test-map :package nil
                           ("jk" . ignore) ("ll" . ignore) ("jk" . nil)))))
        (nreverse registered)))))
+
+(cort-deftest leaf/implicit-mode-hook
+  '((:equal
+     '((foo-mode-hook (debug-on-error (message "ok")))
+       (bar-hook (one two)) (baz-hook (one two))
+       (foo-mode-hook (nil (message "done"))))
+     (leaf-keywords--normalize-mode-hook
+      :mode-hook 'foo '(debug-on-error (message "ok")
+                        (bar-hook baz-hook one two)
+                        nil (message "done"))))))
 
 (cort-deftest leaf/repeated-mode-hook
   '((:equal
